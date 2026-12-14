@@ -18,12 +18,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.animation.LinearInterpolator
 import android.widget.Button
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -86,24 +84,20 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (!api.isLoggedIn) {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
+                    confirmExitApp()
                     return
                 }
                 when (currentTab) {
                     Tab.DETAILS -> switchTab(if (previousTab == Tab.PROFILES) Tab.PROFILES else Tab.HOME, slideRight = false)
                     Tab.PROFILES, Tab.ACCOUNT -> switchTab(Tab.HOME, slideRight = false)
-                    Tab.HOME -> {
-                        isEnabled = false
-                        onBackPressedDispatcher.onBackPressed()
-                    }
+                    Tab.HOME -> confirmExitApp()
                 }
             }
         })
 
         if (api.isLoggedIn) {
             profiles = api.cachedProfiles()
-            syncStatusLabel = if (profiles.isEmpty()) "Syncing..." else "${profiles.size} cached"
+            syncStatusLabel = if (profiles.isEmpty()) "Syncing..." else "${profiles.size} synced"
             showShell()
             loadProfiles()
         } else {
@@ -111,6 +105,19 @@ class MainActivity : AppCompatActivity() {
         }
         if (savedInstanceState == null) {
             requestStartupStoragePermissions()
+        }
+    }
+
+    private fun confirmExitApp() {
+        UiKit.showConfirmDialog(
+            context = this,
+            title = "Exit HS Browser?",
+            message = "Are you sure you want to close the app?",
+            confirmLabel = "Yes",
+            cancelLabel = "No",
+            destructive = true,
+        ) {
+            finish()
         }
     }
 
@@ -152,8 +159,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun showLogin(initialRegister: Boolean = false) {
         WindowInsetsControllerCompat(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
         }
         val (root, insetTargets) = AuthScreen.build(
             context = this,
@@ -195,8 +202,6 @@ class MainActivity : AppCompatActivity() {
         )
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            clipChildren = false
-            clipToPadding = false
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
@@ -212,27 +217,26 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(swipeRefresh)
 
-        // Bottom 5-slot Bar matching the reference layout (Home, Profiles, Center Sync FAB, Details, Profile)
-        val bottomWrap = FrameLayout(this).apply {
-            clipChildren = false
-            clipToPadding = false
+        // Pure iOS Frosted 4-Tab Bar (Home, Profiles, Details, Account)
+        val bottomWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.argb(246, 255, 255, 255))
+            elevation = dp(4).toFloat()
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
+        bottomWrap.addView(UiKit.dividerView(this))
+
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = UiKit.rounded(this@MainActivity, Color.argb(250, 255, 255, 255), UiKit.border, 0, 0)
-            elevation = dp(8).toFloat()
-            setPadding(dp(8), dp(10), dp(8), dp(10))
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
-                topMargin = dp(18)
-            }
+            setPadding(dp(8), dp(7), dp(8), dp(6))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
 
         val slotMap = linkedMapOf<Tab, Pair<ImageView, TextView>>()
         fun makeNavSlot(tab: Tab, label: String, icon: UiKit.IconKind): LinearLayout {
             val iv = ImageView(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply {
                     gravity = Gravity.CENTER_HORIZONTAL
                 }
             }
@@ -240,7 +244,7 @@ class MainActivity : AppCompatActivity() {
                 maxLines = 1
                 gravity = Gravity.CENTER
                 textAlignment = View.TEXT_ALIGNMENT_CENTER
-                setPadding(0, dp(4), 0, 0)
+                setPadding(0, dp(3), 0, 0)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             }
             slotMap[tab] = iv to tv
@@ -248,7 +252,7 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                setPadding(0, dp(4), 0, dp(4))
+                setPadding(0, dp(4), 0, dp(2))
                 addView(iv)
                 addView(tv)
                 UiKit.attachPressScale(this)
@@ -258,36 +262,11 @@ class MainActivity : AppCompatActivity() {
 
         bar.addView(makeNavSlot(Tab.HOME, "Home", UiKit.IconKind.HOME))
         bar.addView(makeNavSlot(Tab.PROFILES, "Profiles", UiKit.IconKind.PROFILES))
-        // Center spacer reserved for floating emerald Sync button
-        bar.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
-        })
         bar.addView(makeNavSlot(Tab.DETAILS, "Details", UiKit.IconKind.DETAILS))
-        bar.addView(makeNavSlot(Tab.ACCOUNT, "Profile", UiKit.IconKind.USER))
+        bar.addView(makeNavSlot(Tab.ACCOUNT, "Account", UiKit.IconKind.USER))
 
-        val fab = FrameLayout(this).apply {
-            background = UiKit.emeraldPill(this@MainActivity, 27)
-            elevation = dp(14).toFloat()
-            layoutParams = FrameLayout.LayoutParams(dp(54), dp(54), Gravity.TOP or Gravity.CENTER_HORIZONTAL)
-            val icon = ImageView(this@MainActivity).apply {
-                setImageDrawable(UiKit.vectorIcon(this@MainActivity, UiKit.IconKind.SYNC, Color.WHITE, 22))
-                layoutParams = FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
-            }
-            syncFabIcon = icon
-            addView(icon)
-            UiKit.attachPressScale(this)
-            setOnClickListener { loadProfiles() }
-        }
-
-        bottomWrap.addView(bar)
-        bottomWrap.addView(UiKit.dividerView(this).apply {
-            elevation = dp(9).toFloat()
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1), Gravity.TOP).apply {
-                topMargin = dp(18)
-            }
-        })
-        bottomWrap.addView(fab)
         navSlots = slotMap
+        bottomWrap.addView(bar)
         root.addView(bottomWrap)
         shellFrame.addView(root)
 
@@ -315,9 +294,9 @@ class MainActivity : AppCompatActivity() {
         for ((tab, pair) in navSlots) {
             val active = tab == currentTab
             val color = if (active) UiKit.emerald else UiKit.muted
-            pair.first.setImageDrawable(UiKit.vectorIcon(this, iconKinds.getValue(tab), color, 20))
+            pair.first.setImageDrawable(UiKit.vectorIcon(this, iconKinds.getValue(tab), color, 22))
             pair.second.setTextColor(color)
-            pair.second.typeface = Typeface.create("sans-serif", if (active) Typeface.BOLD else Typeface.NORMAL)
+            pair.second.typeface = Typeface.create(if (active) "sans-serif-medium" else "sans-serif", if (active) Typeface.BOLD else Typeface.NORMAL)
         }
         swipeRefresh?.isEnabled = currentTab == Tab.HOME || currentTab == Tab.PROFILES
     }
@@ -325,6 +304,7 @@ class MainActivity : AppCompatActivity() {
     private fun renderCurrentTab(animate: Boolean, slideRight: Boolean) {
         val container = contentContainer ?: return
         activeScrollView = null
+        syncFabIcon = null
         val nextView = when (currentTab) {
             Tab.HOME -> buildHomeTab()
             Tab.PROFILES -> buildProfilesTab()
@@ -337,55 +317,80 @@ class MainActivity : AppCompatActivity() {
             container.removeAllViews()
             container.addView(nextView)
         }
+        if (isSyncing) startSyncSpin()
+    }
+
+    private fun buildSyncButton(): FrameLayout {
+        val btn = UiKit.iconCircleButton(
+            this,
+            UiKit.IconKind.SYNC,
+            UiKit.emerald,
+            Color.argb(240, 255, 255, 255),
+            Color.argb(14, 0, 0, 0),
+            36,
+            17,
+        ) {
+            loadProfiles()
+        }
+        syncFabIcon = btn.getChildAt(0) as? ImageView
+        return btn
     }
 
     // -------------------------------------------------------------------------
-    // Tab 1: Home (Matches Reference Screen 1 structure in HS Emerald Theme)
+    // Tab 1: Home (Apple Health / Settings Summary Aesthetics)
     // -------------------------------------------------------------------------
     private fun buildHomeTab(): View {
         val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(24))
+            setPadding(dp(18), dp(12), dp(18), dp(28))
         }
 
-        // Top Bar: Menu / Filter circle on left + Logs Bell circle on right
+        // Clean top toolbar: Tag Filter left + Sync right
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        topBar.addView(UiKit.iconCircleButton(this, UiKit.IconKind.MENU, UiKit.ink, Color.argb(235, 255, 255, 255)) {
-            openTagFilterAndShowProfiles()
-        }.apply {
-            elevation = dp(3).toFloat()
-        })
+        topBar.addView(
+            UiKit.iconCircleButton(
+                this,
+                UiKit.IconKind.FILTER,
+                UiKit.ink,
+                Color.argb(240, 255, 255, 255),
+                Color.argb(14, 0, 0, 0),
+                36,
+                16,
+            ) {
+                openTagFilterAndShowProfiles()
+            },
+        )
         topBar.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
-        topBar.addView(UiKit.iconCircleButton(this, UiKit.IconKind.BELL, UiKit.ink, Color.argb(235, 255, 255, 255)) {
-            switchTab(Tab.ACCOUNT)
-        }.apply {
-            elevation = dp(3).toFloat()
-        })
+        topBar.addView(buildSyncButton())
         col.addView(topBar)
 
-        // Greeting Header
-        col.addView(UiKit.text(this, greetingLine(), 13.5f, UiKit.muted, medium = true).apply {
-            setPadding(0, dp(16), 0, 0)
-        })
-        col.addView(UiKit.text(this, "${api.userLabel} 👋", 23f, UiKit.ink, bold = true).apply {
-            setPadding(0, dp(3), 0, dp(16))
-        })
+        // Large Title Header
+        col.addView(
+            UiKit.text(this, greetingLine(), 13.5f, UiKit.muted, medium = true).apply {
+                setPadding(dp(2), dp(14), 0, 0)
+            },
+        )
+        col.addView(
+            UiKit.text(this, api.userLabel, 30f, UiKit.ink, bold = true).apply {
+                setPadding(dp(2), dp(2), 0, dp(16))
+            },
+        )
 
-        // Emerald Gradient Hero Card (Synced Profiles)
         val proxiedCount = profiles.count { it.isProxied }
         val directCount = profiles.size - proxiedCount
         val sharedCount = profiles.count { it.isSharedByOther || it.isSharedWithOthers }
 
+        // Clean Featured Summary Widget Card
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = UiKit.emeraldHero(this@MainActivity, 24)
-            elevation = dp(8).toFloat()
-            setPadding(dp(20), dp(20), dp(20), dp(20))
+            background = UiKit.emeraldHero(this@MainActivity, 20)
+            elevation = dp(4).toFloat()
+            setPadding(dp(20), dp(18), dp(18), dp(18))
             UiKit.attachPressScale(this)
             setOnClickListener {
                 segmentFilter = SegmentFilter.ALL
@@ -397,20 +402,32 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        heroLeft.addView(UiKit.text(this, "Synced Profiles  •  $syncStatusLabel", 12.5f, Color.argb(225, 232, 245, 239), medium = true))
-        heroLeft.addView(UiKit.text(this, "${profiles.size} Profiles", 30f, Color.WHITE, bold = true).apply {
-            setPadding(0, dp(6), 0, dp(8))
-        })
+        heroLeft.addView(
+            UiKit.text(
+                this,
+                "Cloud Workspaces  •  $syncStatusLabel",
+                12.5f,
+                Color.argb(225, 255, 255, 255),
+                medium = true,
+            ),
+        )
+        heroLeft.addView(
+            UiKit.text(this, "${profiles.size} Profiles", 29f, Color.WHITE, bold = true).apply {
+                setPadding(0, dp(5), 0, dp(10))
+            },
+        )
         val heroPills = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         fun addHeroPill(text: String) {
-            heroPills.addView(UiKit.badge(this, text, Color.WHITE, Color.argb(46, 255, 255, 255), 10).apply {
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    rightMargin = dp(6)
-                }
-            })
+            heroPills.addView(
+                UiKit.badge(this, text, Color.WHITE, Color.argb(44, 255, 255, 255), 100).apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        rightMargin = dp(6)
+                    }
+                },
+            )
         }
         addHeroPill("$proxiedCount Proxied")
         addHeroPill("$directCount Direct")
@@ -419,58 +436,56 @@ class MainActivity : AppCompatActivity() {
         hero.addView(heroLeft)
 
         val heroTile = FrameLayout(this).apply {
-            background = UiKit.rounded(this@MainActivity, Color.argb(48, 255, 255, 255), Color.argb(85, 255, 255, 255), 18, 1)
-            layoutParams = LinearLayout.LayoutParams(dp(54), dp(54))
+            background = UiKit.rounded(this@MainActivity, Color.argb(42, 255, 255, 255), Color.argb(65, 255, 255, 255), 14, 1)
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
             addView(ImageView(this@MainActivity).apply {
-                setImageDrawable(UiKit.vectorIcon(this@MainActivity, UiKit.IconKind.PROFILES, Color.WHITE, 24))
-                layoutParams = FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
+                setImageDrawable(UiKit.vectorIcon(this@MainActivity, UiKit.IconKind.PROFILES, Color.WHITE, 22))
+                layoutParams = FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
             })
         }
         hero.addView(heroTile)
         col.addView(hero)
 
-        // Section 1: Workspaces Card (Accounts-style grouped rows)
-        col.addView(sectionHeader("Workspaces", "See All") {
+        // Section 1: WORKSPACES (iOS Inset Grouped List)
+        col.addView(sectionHeader("WORKSPACES", "See All") {
             segmentFilter = SegmentFilter.ALL
             activeTagFilter = null
             switchTab(Tab.PROFILES)
         })
         val workspacesCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiKit.glassCard(this@MainActivity, 20)
-            elevation = dp(2).toFloat()
-            setPadding(dp(14), dp(6), dp(14), dp(6))
+            background = UiKit.groupedCard(this@MainActivity, 16)
+            elevation = UiKit.dpf(this@MainActivity, 1f)
         }
-        workspacesCard.addView(workspaceRow("Proxied Profiles", "$proxiedCount", UiKit.IconKind.GLOBE, UiKit.emerald, UiKit.emeraldTint) {
+        workspacesCard.addView(workspaceRow("Proxied Profiles", "$proxiedCount", UiKit.IconKind.GLOBE, UiKit.emerald) {
             segmentFilter = SegmentFilter.PROXIED
             activeTagFilter = null
             switchTab(Tab.PROFILES)
         })
-        workspacesCard.addView(UiKit.dividerView(this, 4))
-        workspacesCard.addView(workspaceRow("Direct Route", "$directCount", UiKit.IconKind.SHIELD, UiKit.sky, UiKit.skyTint) {
+        workspacesCard.addView(UiKit.insetDividerView(this, 58))
+        workspacesCard.addView(workspaceRow("Direct Route", "$directCount", UiKit.IconKind.SHIELD, UiKit.sky) {
             segmentFilter = SegmentFilter.DIRECT
             activeTagFilter = null
             switchTab(Tab.PROFILES)
         })
-        workspacesCard.addView(UiKit.dividerView(this, 4))
-        workspacesCard.addView(workspaceRow("Shared Profiles", "$sharedCount", UiKit.IconKind.SHARE, UiKit.violet, UiKit.violetTint) {
+        workspacesCard.addView(UiKit.insetDividerView(this, 58))
+        workspacesCard.addView(workspaceRow("Shared Profiles", "$sharedCount", UiKit.IconKind.SHARE, UiKit.violet) {
             segmentFilter = SegmentFilter.SHARED
             activeTagFilter = null
             switchTab(Tab.PROFILES)
         })
         col.addView(workspacesCard)
 
-        // Section 2: Recent Profiles / Quick Launch (replaces unneeded Donut Chart cleanly)
-        col.addView(sectionHeader("Recent Profiles", "See All") {
+        // Section 2: RECENT (iOS Inset Grouped List with App Store style Open capsule)
+        col.addView(sectionHeader("RECENT", "See All") {
             segmentFilter = SegmentFilter.ALL
             activeTagFilter = null
             switchTab(Tab.PROFILES)
         })
         val recentCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiKit.glassCard(this@MainActivity, 20)
-            elevation = dp(2).toFloat()
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = UiKit.groupedCard(this@MainActivity, 16)
+            elevation = UiKit.dpf(this@MainActivity, 1f)
         }
         val recent = profiles
             .sortedByDescending {
@@ -479,21 +494,27 @@ class MainActivity : AppCompatActivity() {
             .take(3)
         if (recent.isEmpty()) {
             recentCard.addView(
-                UiKit.text(this, if (isSyncing) "Loading profiles from hbrowser.app..." else "No profiles yet. Tap Sync below.", 13f, UiKit.muted).apply {
-                    setPadding(dp(4), dp(16), dp(4), dp(16))
+                UiKit.text(
+                    this,
+                    if (isSyncing) "Syncing profiles from hbrowser.app..." else "No profiles yet. Tap Sync above.",
+                    13.5f,
+                    UiKit.muted,
+                ).apply {
+                    setPadding(dp(16), dp(20), dp(16), dp(20))
                     gravity = Gravity.CENTER
                 },
             )
         } else {
             recent.forEachIndexed { idx, p ->
-                if (idx > 0) recentCard.addView(UiKit.dividerView(this, 4))
+                if (idx > 0) recentCard.addView(UiKit.insetDividerView(this, 64))
                 recentCard.addView(recentProfileRow(p))
             }
         }
         col.addView(recentCard)
-        UiKit.animateIn(hero, 0, 14)
-        UiKit.animateIn(workspacesCard, 65, 16)
-        UiKit.animateIn(recentCard, 125, 18)
+
+        UiKit.animateIn(hero, 0, 10)
+        UiKit.animateIn(workspacesCard, 45, 12)
+        UiKit.animateIn(recentCard, 90, 14)
         scroll.addView(col)
         activeScrollView = scroll
         return scroll
@@ -503,14 +524,19 @@ class MainActivity : AppCompatActivity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(18), dp(2), dp(10))
-            addView(UiKit.text(this@MainActivity, title, 16.5f, UiKit.ink, bold = true).apply {
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            addView(UiKit.text(this@MainActivity, "$actionLabel ›", 13f, UiKit.emerald, bold = true).apply {
-                setPadding(dp(8), dp(4), dp(2), dp(4))
-                setOnClickListener { onAction() }
-            })
+            setPadding(dp(14), dp(20), dp(6), dp(8))
+            addView(
+                UiKit.text(this@MainActivity, title, 12f, UiKit.muted, medium = true).apply {
+                    letterSpacing = 0.04f
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                },
+            )
+            addView(
+                UiKit.text(this@MainActivity, actionLabel, 13.5f, UiKit.emerald, medium = true).apply {
+                    setPadding(dp(8), dp(2), dp(4), dp(2))
+                    setOnClickListener { onAction() }
+                },
+            )
         }
     }
 
@@ -518,25 +544,26 @@ class MainActivity : AppCompatActivity() {
         title: String,
         count: String,
         icon: UiKit.IconKind,
-        fg: Int,
-        bg: Int,
+        iconBg: Int,
         onClick: () -> Unit,
     ): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(11), dp(2), dp(11))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             UiKit.attachPressScale(this)
             setOnClickListener { onClick() }
-            addView(UiKit.pastelBadgeIcon(this@MainActivity, icon, fg, bg, 38, 18, false))
-            addView(UiKit.text(this@MainActivity, title, 14.5f, UiKit.ink, medium = true).apply {
-                setPadding(dp(12), 0, dp(8), 0)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            addView(UiKit.text(this@MainActivity, count, 14.5f, UiKit.ink, bold = true))
+            addView(UiKit.iosSettingsIcon(this@MainActivity, icon, iconBg, 30, 16))
+            addView(
+                UiKit.text(this@MainActivity, title, 15.5f, UiKit.ink, medium = true).apply {
+                    setPadding(dp(14), 0, dp(8), 0)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                },
+            )
+            addView(UiKit.text(this@MainActivity, count, 15f, UiKit.muted))
             addView(ImageView(this@MainActivity).apply {
-                setImageDrawable(UiKit.vectorIcon(this@MainActivity, UiKit.IconKind.CHEVRON_RIGHT, UiKit.subtleText, 16))
-                layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply { leftMargin = dp(6) }
+                setImageDrawable(UiKit.vectorIcon(this@MainActivity, UiKit.IconKind.CHEVRON_RIGHT, UiKit.subtleText, 15))
+                layoutParams = LinearLayout.LayoutParams(dp(15), dp(15)).apply { leftMargin = dp(6) }
             })
         }
     }
@@ -546,22 +573,22 @@ class MainActivity : AppCompatActivity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(10), dp(2), dp(10))
+            setPadding(dp(14), dp(11), dp(14), dp(11))
             UiKit.attachPressScale(this)
             setOnClickListener {
                 selectedProfileId = profile.id
                 switchTab(Tab.DETAILS)
             }
-            addView(UiKit.pastelBadgeIcon(this@MainActivity, osKind, fg, bg, 40, 18, true))
+            addView(UiKit.pastelBadgeIcon(this@MainActivity, osKind, fg, bg, 38, 18, circle = false))
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(12), 0, dp(8), 0)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                addView(UiKit.text(this@MainActivity, profile.name, 14.5f, UiKit.ink, bold = true).apply {
+                addView(UiKit.text(this@MainActivity, profile.name, 15.5f, UiKit.ink, medium = true).apply {
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                 })
-                addView(UiKit.text(this@MainActivity, "${profile.routeLabel} • ${profile.timeLabel}", 11.5f, UiKit.muted).apply {
+                addView(UiKit.text(this@MainActivity, "${profile.routeLabel} • ${profile.timeLabel}", 12f, UiKit.muted).apply {
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     setPadding(0, dp(2), 0, 0)
@@ -569,13 +596,14 @@ class MainActivity : AppCompatActivity() {
             })
             val openBtn = Button(this@MainActivity).apply {
                 text = "Open"
-                textSize = 12f
-                setTextColor(Color.WHITE)
-                background = UiKit.emeraldPill(this@MainActivity, 14)
+                textSize = 13f
+                setTextColor(UiKit.emerald)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                background = UiKit.rounded(this@MainActivity, UiKit.emeraldTint, Color.TRANSPARENT, 100, 0)
                 isAllCaps = false
                 stateListAnimator = null
-                setPadding(dp(14), 0, dp(14), 0)
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34))
+                setPadding(dp(16), 0, dp(16), 0)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32))
                 UiKit.attachPressScale(this)
                 setOnClickListener {
                     isEnabled = false
@@ -588,42 +616,63 @@ class MainActivity : AppCompatActivity() {
     }
 
     // -------------------------------------------------------------------------
-    // Tab 2: Profiles List (Matches Reference Screen 2 structure)
+    // Tab 2: Profiles List (Apple Files / Contacts Style)
     // -------------------------------------------------------------------------
     private fun buildProfilesTab(): View {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), 0)
+            setPadding(dp(16), dp(12), dp(16), 0)
         }
 
-        // Top Bar: Back circle + Title + Filter circle
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        topBar.addView(UiKit.iconCircleButton(this, UiKit.IconKind.BACK, UiKit.ink) {
-            switchTab(Tab.HOME, slideRight = false)
-        })
+        topBar.addView(
+            UiKit.iconCircleButton(this, UiKit.IconKind.BACK, UiKit.emerald, Color.argb(240, 255, 255, 255)) {
+                switchTab(Tab.HOME, slideRight = false)
+            },
+        )
         val titleWrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            addView(UiKit.text(this@MainActivity, "Profiles", 18f, UiKit.ink, bold = true).apply { gravity = Gravity.CENTER })
-            profilesCountLabel = UiKit.text(this@MainActivity, "", 11f, UiKit.muted).apply { gravity = Gravity.CENTER }
+            addView(UiKit.text(this@MainActivity, "Profiles", 17.5f, UiKit.ink, bold = true).apply { gravity = Gravity.CENTER })
+            profilesCountLabel = UiKit.text(this@MainActivity, "", 11.5f, UiKit.muted).apply { gravity = Gravity.CENTER }
             addView(profilesCountLabel)
         }
         topBar.addView(titleWrap)
-        topBar.addView(UiKit.iconCircleButton(
-            this,
-            UiKit.IconKind.FILTER,
-            if (activeTagFilter != null) UiKit.emerald else UiKit.ink,
-            if (activeTagFilter != null) UiKit.emeraldTint else UiKit.cardBg,
-        ) {
-            openTagFilterAndShowProfiles()
-        })
+        topBar.addView(
+            UiKit.iconCircleButton(
+                this,
+                UiKit.IconKind.FILTER,
+                if (activeTagFilter != null) Color.WHITE else UiKit.ink,
+                if (activeTagFilter != null) UiKit.emerald else Color.argb(240, 255, 255, 255),
+            ) {
+                openTagFilterAndShowProfiles()
+            }.apply {
+                (layoutParams as LinearLayout.LayoutParams).rightMargin = dp(6)
+            },
+        )
+        topBar.addView(buildSyncButton())
         col.addView(topBar)
 
-        // Sliding Segmented Pill Bar (All | Proxied | Direct | Shared)
+        // iOS Search Pill
+        val (searchRow, searchInput) = UiKit.searchBar(this, "Search name, notes, tags, proxy, OS...", searchQuery)
+        searchRow.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(12)
+        }
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                searchQuery = s?.toString().orEmpty()
+                applyProfileFilters()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        col.addView(searchRow)
+
+        // Native iOS Segmented Control
         val segSwitch = UiKit.AnimatedPillSwitch(
             this,
             listOf("All", "Proxied", "Direct", "Shared"),
@@ -632,35 +681,18 @@ class MainActivity : AppCompatActivity() {
             segmentFilter = SegmentFilter.entries[idx]
             applyProfileFilters()
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply {
-                topMargin = dp(14)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)).apply {
+                topMargin = dp(10)
             }
         }
         col.addView(segSwitch)
 
-        // Search input
-        val searchBox = UiKit.input(this, "Search name, notes, tags, proxy, OS...", searchQuery).apply {
-            background = UiKit.rounded(this@MainActivity, UiKit.cardBg, UiKit.border, 16, 1)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(10)
-            }
-        }
-        searchBox.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                searchQuery = s?.toString().orEmpty()
-                applyProfileFilters()
-            }
-            override fun afterTextChanged(s: Editable?) {}
-        })
-        col.addView(searchBox)
-
-        // Tag chips bar (PC FolderTabs parity)
+        // Tag filter pills
         val tagCounts = collectTagCounts()
         if (tagCounts.isNotEmpty()) {
             val tagRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding(0, dp(10), 0, dp(4))
+                setPadding(0, dp(10), 0, dp(2))
             }
             fun addTagPill(label: String, selected: Boolean, tagValue: String?) {
                 val pill = UiKit.badge(
@@ -668,14 +700,13 @@ class MainActivity : AppCompatActivity() {
                     label,
                     if (selected) Color.WHITE else UiKit.inkSoft,
                     if (selected) UiKit.emerald else UiKit.cardBg,
-                    14,
+                    100,
                 ).apply {
-                    if (!selected) background = UiKit.rounded(this@MainActivity, UiKit.cardBg, UiKit.border, 14, 1)
-                    setPadding(dp(12), dp(6), dp(12), dp(6))
+                    setPadding(dp(12), dp(5), dp(12), dp(5))
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply { rightMargin = dp(8) }
+                    ).apply { rightMargin = dp(7) }
                     setOnClickListener {
                         activeTagFilter = tagValue
                         renderCurrentTab(animate = false, slideRight = true)
@@ -695,7 +726,7 @@ class MainActivity : AppCompatActivity() {
 
         val recycler = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@MainActivity)
-            setPadding(0, dp(10), 0, dp(14))
+            setPadding(0, dp(12), 0, dp(16))
             clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
@@ -740,7 +771,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // -------------------------------------------------------------------------
-    // Tab 3: Profile Details (Matches Reference Screen 3 structure)
+    // Tab 3: Profile Details (iOS Settings Inspector)
     // -------------------------------------------------------------------------
     private fun buildDetailsTab(): View {
         val target = profiles.firstOrNull { it.id == selectedProfileId } ?: profiles.firstOrNull()
@@ -752,21 +783,25 @@ class MainActivity : AppCompatActivity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(10))
+            setPadding(dp(16), dp(12), dp(16), dp(10))
         }
-        topBar.addView(UiKit.iconCircleButton(this, UiKit.IconKind.BACK, UiKit.ink) {
-            switchTab(if (previousTab == Tab.PROFILES) Tab.PROFILES else Tab.HOME, slideRight = false)
-        })
-        topBar.addView(UiKit.text(this, "Profile Details", 18f, UiKit.ink, bold = true).apply {
+        topBar.addView(
+            UiKit.iconCircleButton(this, UiKit.IconKind.BACK, UiKit.emerald, Color.argb(240, 255, 255, 255)) {
+                switchTab(if (previousTab == Tab.PROFILES) Tab.PROFILES else Tab.HOME, slideRight = false)
+            },
+        )
+        topBar.addView(UiKit.text(this, "Profile Details", 17.5f, UiKit.ink, bold = true).apply {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         if (target != null) {
-            topBar.addView(UiKit.iconCircleButton(this, UiKit.IconKind.MORE, UiKit.ink) {
-                openActionsFor(target)
-            })
+            topBar.addView(
+                UiKit.iconCircleButton(this, UiKit.IconKind.MORE, UiKit.ink, Color.argb(240, 255, 255, 255)) {
+                    openActionsFor(target)
+                },
+            )
         } else {
-            topBar.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)) })
+            topBar.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)) })
         }
         wrap.addView(topBar)
 
@@ -776,12 +811,12 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER
                 setPadding(dp(24), dp(48), dp(24), dp(24))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-                addView(UiKit.text(this@MainActivity, "No profile selected", 17f, UiKit.ink, bold = true))
-                addView(UiKit.text(this@MainActivity, "Sync profiles or select one from Profiles to inspect its full configuration.", 13f, UiKit.muted).apply {
+                addView(UiKit.text(this@MainActivity, "No Profile Selected", 18f, UiKit.ink, bold = true))
+                addView(UiKit.text(this@MainActivity, "Sync profiles or select one from Profiles to inspect its settings.", 13.5f, UiKit.muted).apply {
                     gravity = Gravity.CENTER
-                    setPadding(0, dp(8), 0, dp(16))
+                    setPadding(0, dp(8), 0, dp(18))
                 })
-                addView(UiKit.primaryButton(this@MainActivity, "Go to Profiles").apply {
+                addView(UiKit.primaryButton(this@MainActivity, "Browse Profiles").apply {
                     layoutParams = LinearLayout.LayoutParams(dp(200), dp(46))
                     setOnClickListener { switchTab(Tab.PROFILES) }
                 })
@@ -809,86 +844,142 @@ class MainActivity : AppCompatActivity() {
     }
 
     // -------------------------------------------------------------------------
-    // Tab 4: Account & Logs
+    // Tab 4: Account & Logs (Apple Account Settings style)
     // -------------------------------------------------------------------------
     private fun buildAccountTab(): View {
         val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(24))
+            setPadding(dp(16), dp(12), dp(16), dp(28))
         }
 
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        topBar.addView(UiKit.iconCircleButton(this, UiKit.IconKind.BACK, UiKit.ink) {
-            switchTab(Tab.HOME, slideRight = false)
-        })
-        topBar.addView(UiKit.text(this, "Account & Logs", 18f, UiKit.ink, bold = true).apply {
+        topBar.addView(
+            UiKit.iconCircleButton(this, UiKit.IconKind.BACK, UiKit.emerald, Color.argb(240, 255, 255, 255)) {
+                switchTab(Tab.HOME, slideRight = false)
+            },
+        )
+        topBar.addView(UiKit.text(this, "Account", 17.5f, UiKit.ink, bold = true).apply {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
-        topBar.addView(UiKit.iconCircleButton(this, UiKit.IconKind.SYNC, UiKit.emerald, UiKit.emeraldTint) {
-            loadProfiles()
-        })
+        topBar.addView(buildSyncButton())
         col.addView(topBar)
-        col.addView(UiKit.spacer(this, 14))
+        col.addView(UiKit.spacer(this, 16))
 
-        // Account Card
+        // Apple ID style Account Banner Card
         val accountCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = UiKit.glassCard(this@MainActivity, 22)
-            elevation = dp(3).toFloat()
-            setPadding(dp(18), dp(18), dp(18), dp(18))
-        }
-        val userRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            background = UiKit.groupedCard(this@MainActivity, 16)
+            elevation = UiKit.dpf(this@MainActivity, 1f)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
         }
-        userRow.addView(UiKit.pastelBadgeIcon(this, UiKit.IconKind.USER, UiKit.emerald, UiKit.emeraldTint, 46, 22, true))
-        userRow.addView(LinearLayout(this).apply {
+        val initial = api.userLabel.firstOrNull()?.uppercase() ?: "H"
+        accountCard.addView(
+            FrameLayout(this).apply {
+                background = UiKit.emeraldHero(this@MainActivity, 28)
+                layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
+                addView(UiKit.text(this@MainActivity, initial, 20f, Color.WHITE, bold = true).apply {
+                    layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+                })
+            },
+        )
+        accountCard.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), 0, dp(8), 0)
+            setPadding(dp(14), 0, dp(8), 0)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            addView(UiKit.text(this@MainActivity, api.userLabel, 17f, UiKit.ink, bold = true))
-            addView(UiKit.text(this@MainActivity, "${api.userHandle.ifBlank { "hbrowser.app" }} • ${profiles.size} profiles", 12f, UiKit.muted).apply {
-                setPadding(0, dp(2), 0, 0)
+            addView(UiKit.text(this@MainActivity, api.userLabel, 18f, UiKit.ink, bold = true))
+            addView(UiKit.text(this@MainActivity, "${api.userHandle.ifBlank { "hbrowser.app" }} • ${profiles.size} profiles", 12.5f, UiKit.muted).apply {
+                setPadding(0, dp(3), 0, 0)
             })
         })
-        userRow.addView(UiKit.badge(this, "v1.0.8", UiKit.emerald, UiKit.emeraldTint))
-        accountCard.addView(userRow)
-
-        val logoutBtn = UiKit.softButton(this, "Logout", UiKit.rose, UiKit.roseTint).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply {
-                topMargin = dp(14)
-            }
-            setOnClickListener {
-                api.logout()
-                profiles = emptyList()
-                selectedProfileId = null
-                showLogin()
-            }
-        }
-        accountCard.addView(logoutBtn)
+        accountCard.addView(UiKit.badge(this, "v1.0.9", UiKit.emerald, UiKit.emeraldTint))
         col.addView(accountCard)
 
-        // Launch Logs Card
-        col.addView(UiKit.text(this, "Diagnostic Logs", 16f, UiKit.ink, bold = true).apply {
-            setPadding(dp(4), dp(18), 0, dp(4))
-        })
-        col.addView(UiKit.text(this, "Cookie values, proxy passwords, and URL tokens are redacted.", 12f, UiKit.muted).apply {
-            setPadding(dp(4), 0, 0, dp(10))
-        })
+        // Environment Grouped Info
+        col.addView(
+            UiKit.text(this, "ENVIRONMENT", 12f, UiKit.muted, medium = true).apply {
+                letterSpacing = 0.04f
+                setPadding(dp(14), dp(20), 0, dp(8))
+            },
+        )
+        val envCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = UiKit.groupedCard(this@MainActivity, 16)
+            elevation = UiKit.dpf(this@MainActivity, 1f)
+        }
+        fun addEnvRow(label: String, value: String) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(13), dp(16), dp(13))
+                addView(UiKit.text(this@MainActivity, label, 15f, UiKit.ink, medium = true).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                addView(UiKit.text(this@MainActivity, value, 14f, UiKit.muted))
+            }
+            envCard.addView(row)
+        }
+        addEnvRow("Browser Engine", "GeckoView 140")
+        envCard.addView(UiKit.insetDividerView(this, 16))
+        addEnvRow("Cloud Sync Policy", "Read-Only Mobile")
+        envCard.addView(UiKit.insetDividerView(this, 16))
+        addEnvRow("App Version", "1.0.9")
+        col.addView(envCard)
+
+        // Standalone Destructive Sign Out Row (classic iOS Settings pattern)
+        col.addView(UiKit.spacer(this, 16))
+        val signOutCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = UiKit.groupedCard(this@MainActivity, 14)
+            elevation = UiKit.dpf(this@MainActivity, 1f)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            UiKit.attachPressScale(this)
+            setOnClickListener {
+                UiKit.showConfirmDialog(
+                    context = this@MainActivity,
+                    title = "Sign Out?",
+                    message = "You can sign back in anytime using your hbrowser.app credentials.",
+                    confirmLabel = "Sign Out",
+                    cancelLabel = "Cancel",
+                    destructive = true,
+                ) {
+                    api.logout()
+                    profiles = emptyList()
+                    selectedProfileId = null
+                    showLogin()
+                }
+            }
+            addView(UiKit.text(this@MainActivity, "Sign Out", 15.5f, UiKit.rose, bold = true))
+        }
+        col.addView(signOutCard)
+
+        // Diagnostic Logs Section
+        col.addView(
+            UiKit.text(this, "DIAGNOSTIC LOGS", 12f, UiKit.muted, medium = true).apply {
+                letterSpacing = 0.04f
+                setPadding(dp(14), dp(22), 0, dp(3))
+            },
+        )
+        col.addView(
+            UiKit.text(this, "Cookie values, proxy passwords, and URL tokens are redacted.", 11.5f, UiKit.muted).apply {
+                setPadding(dp(14), 0, 0, dp(8))
+            },
+        )
         val logCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiKit.glassCard(this@MainActivity, 22)
-            elevation = dp(2).toFloat()
+            background = UiKit.groupedCard(this@MainActivity, 16)
+            elevation = UiKit.dpf(this@MainActivity, 1f)
             setPadding(dp(14), dp(14), dp(14), dp(14))
         }
         val logText = UiKit.text(this, AppLog.read(this), 11f, UiKit.ink, mono = true).apply {
             setTextIsSelectable(true)
-            background = UiKit.rounded(this@MainActivity, UiKit.cardAlt, UiKit.border, 14, 1)
+            background = UiKit.rounded(this@MainActivity, UiKit.bgCanvas, Color.TRANSPARENT, 12, 0)
             setPadding(dp(12), dp(12), dp(12), dp(12))
         }
         logCard.addView(logText)
@@ -898,11 +989,13 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(12), 0, 0)
         }
         val refreshBtn = UiKit.primaryButton(this, "Refresh").apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+            minHeight = dp(40)
+            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
             setOnClickListener { logText.text = AppLog.read(this@MainActivity) }
         }
-        val copyBtn = UiKit.softButton(this, "Copy").apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(8) }
+        val copyBtn = UiKit.softButton(this, "Copy", UiKit.ink, UiKit.fieldFill).apply {
+            minHeight = dp(40)
+            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(8) }
             setOnClickListener {
                 val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cb.setPrimaryClip(ClipData.newPlainText("HS Browser logs", logText.text.toString()))
@@ -910,7 +1003,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val clearBtn = UiKit.softButton(this, "Clear", UiKit.rose, UiKit.roseTint).apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(8) }
+            minHeight = dp(40)
+            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(8) }
             setOnClickListener {
                 AppLog.clear(this@MainActivity)
                 logText.text = AppLog.read(this@MainActivity)
@@ -923,6 +1017,7 @@ class MainActivity : AppCompatActivity() {
         col.addView(logCard)
 
         scroll.addView(col)
+        activeScrollView = scroll
         return scroll
     }
 
@@ -1147,9 +1242,9 @@ class MainActivity : AppCompatActivity() {
     private fun greetingLine(): String {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         return when {
-            hour < 12 -> "Good Morning,"
-            hour < 17 -> "Good Afternoon,"
-            else -> "Good Evening,"
+            hour < 12 -> "Good Morning"
+            hour < 17 -> "Good Afternoon"
+            else -> "Good Evening"
         }
     }
 

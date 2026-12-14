@@ -3,6 +3,7 @@ package com.hstech.hsbrowser
 import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.app.Dialog
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
@@ -16,6 +17,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -25,9 +27,9 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.Window
+import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
-import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -40,60 +42,39 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 object UiKit {
-    // Reference light canvas + HS Browser emerald & forest ink theme
-    val bgCanvas = Color.rgb(245, 247, 250)      // #F5F7FA
-    val cardBg = Color.WHITE
-    val cardAlt = Color.rgb(248, 250, 252)       // #F8FAFC
-    val ink = Color.rgb(17, 23, 22)              // #111716
-    val inkSoft = Color.rgb(53, 68, 62)          // #35443E
-    val muted = Color.rgb(100, 116, 139)         // #64748B
-    val subtleText = Color.rgb(148, 163, 184)    // #94A3B8
-    val border = Color.rgb(229, 234, 240)        // #E5EAF0
-    val divider = Color.rgb(241, 245, 249)       // #F1F5F9
+    // Apple HIG System Grouped Light Palette + HS Browser Emerald Accent
+    val bgCanvas = Color.rgb(242, 242, 247)      // #F2F2F7 (iOS System Grouped Background)
+    val cardBg = Color.WHITE                     // #FFFFFF (iOS Secondary System Grouped Background)
+    val cardAlt = Color.rgb(242, 242, 247)       // #F2F2F7
+    val fieldFill = Color.argb(26, 118, 118, 128)// #767680 @ ~10% (iOS Tertiary Fill)
+    val trackFill = Color.argb(31, 118, 118, 128)// #767680 @ 12% (iOS Segmented / Search track)
 
-    val emerald = Color.rgb(14, 124, 91)         // #0E7C5B
-    val emerald2 = Color.rgb(17, 148, 107)       // #11946B
-    val emeraldDeep = Color.rgb(19, 78, 58)      // #134E3A
-    val emeraldTint = Color.rgb(232, 245, 239)   // #E8F5EF
-    val emeraldBorder = Color.argb(65, 17, 148, 107)
+    val ink = Color.rgb(28, 28, 30)              // #1C1C1E (iOS Label)
+    val inkSoft = Color.rgb(60, 60, 67)          // #3C3C43
+    val muted = Color.rgb(142, 142, 147)         // #8E8E93 (iOS Secondary Label)
+    val subtleText = Color.rgb(174, 174, 178)    // #AEAEB2 (iOS Tertiary Label)
+    val border = Color.rgb(229, 229, 234)        // #E5E5EA (iOS Separator)
+    val divider = Color.rgb(229, 229, 234)       // #E5E5EA
 
-    val sky = Color.rgb(14, 165, 233)
-    val skyTint = Color.rgb(224, 242, 254)
-    val violet = Color.rgb(124, 58, 237)
-    val violetTint = Color.rgb(237, 233, 254)
-    val amber = Color.rgb(217, 119, 6)
-    val amberTint = Color.rgb(254, 243, 199)
-    val rose = Color.rgb(225, 29, 72)
-    val roseTint = Color.rgb(255, 228, 230)
-    val slate = Color.rgb(71, 85, 105)
-    val slateTint = Color.rgb(241, 245, 249)
+    val emerald = Color.rgb(11, 132, 87)         // #0B8457 (Primary HS Emerald)
+    val emerald2 = Color.rgb(16, 163, 127)       // #10A37F
+    val emeraldDeep = Color.rgb(8, 92, 61)       // #085C3D
+    val emeraldTint = Color.argb(28, 11, 132, 87)
+    val emeraldBorder = Color.argb(50, 11, 132, 87)
+    val iosGreen = Color.rgb(52, 199, 89)        // #34C759 (iOS System Green)
 
-    // Obsidian architectural console tokens (used for Login / Register)
-    val obsidian = Color.rgb(9, 13, 12)          // #090D0C
-    val obsidianSurface = Color.rgb(16, 22, 20)  // #101614
-    val obsidianBorder = Color.rgb(34, 48, 43)   // #22302B
-    val obsidianText = Color.rgb(238, 244, 241)  // #EEF4F1
-    val obsidianMuted = Color.rgb(130, 148, 141) // #82948D
-    val signalEmerald = Color.rgb(16, 185, 129)  // #10B981
-    val signalInk = Color.rgb(4, 28, 19)         // #041C13
+    val sky = Color.rgb(0, 122, 255)             // #007AFF (iOS System Blue)
+    val skyTint = Color.argb(26, 0, 122, 255)
+    val violet = Color.rgb(88, 86, 214)          // #5856D6 (iOS Indigo)
+    val violetTint = Color.argb(24, 88, 86, 214)
+    val amber = Color.rgb(255, 149, 0)           // #FF9500 (iOS Orange)
+    val amberTint = Color.argb(26, 255, 149, 0)
+    val rose = Color.rgb(255, 59, 48)            // #FF3B30 (iOS System Red)
+    val roseTint = Color.argb(24, 255, 59, 48)
+    val slate = Color.rgb(142, 142, 147)         // #8E8E93
+    val slateTint = Color.argb(24, 142, 142, 147)
 
-    private var cachedDisplayFont: Typeface? = null
-    private var cachedBodyFont: Typeface? = null
     private var cachedMonoFont: Typeface? = null
-
-    fun displayFont(context: Context, bold: Boolean = true): Typeface {
-        val base = cachedDisplayFont ?: runCatching {
-            ResourcesCompat.getFont(context, R.font.space_grotesk)
-        }.getOrNull()?.also { cachedDisplayFont = it } ?: Typeface.DEFAULT
-        return Typeface.create(base, if (bold) Typeface.BOLD else Typeface.NORMAL)
-    }
-
-    fun bodyFont(context: Context, bold: Boolean = false): Typeface {
-        val base = cachedBodyFont ?: runCatching {
-            ResourcesCompat.getFont(context, R.font.plus_jakarta_sans)
-        }.getOrNull()?.also { cachedBodyFont = it } ?: Typeface.DEFAULT
-        return Typeface.create(base, if (bold) Typeface.BOLD else Typeface.NORMAL)
-    }
 
     fun monoFont(context: Context, bold: Boolean = false): Typeface {
         val base = cachedMonoFont ?: runCatching {
@@ -106,7 +87,7 @@ object UiKit {
         HOME, PROFILES, SYNC, DETAILS, USER, BELL, MENU, BACK, FORWARD,
         FILTER, MORE, SHARE, DELETE, LAUNCH, LOCK, GLOBE, SHIELD, CPU,
         CLOCK, CHEVRON_RIGHT, CLOSE, RELOAD, WINDOWS, MAC, LINUX, ANDROID, BROWSER,
-        BOOKMARK, STAR, COOKIE, DESKTOP, PHONE, SLIDERS, COPY, PLUS, EYE
+        BOOKMARK, STAR, COOKIE, DESKTOP, PHONE, SLIDERS, COPY, PLUS, EYE, SEARCH
     }
 
     fun dp(context: Context, value: Int): Int = (value * context.resources.displayMetrics.density).toInt()
@@ -116,7 +97,7 @@ object UiKit {
         context: Context,
         fill: Int = cardBg,
         stroke: Int = border,
-        radiusDp: Int = 18,
+        radiusDp: Int = 14,
         strokeDp: Int = 1,
     ): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
@@ -127,31 +108,32 @@ object UiKit {
         }
     }
 
-    fun glassCard(context: Context, radiusDp: Int = 20): GradientDrawable = GradientDrawable().apply {
+    /** Clean Apple Inset Grouped white surface with whisper-thin stroke. */
+    fun groupedCard(context: Context, radiusDp: Int = 16): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = dpf(context, radiusDp.toFloat())
-        setColor(Color.argb(236, 255, 255, 255))
-        setStroke(dp(context, 1).coerceAtLeast(1), Color.argb(210, 232, 239, 246))
+        setColor(cardBg)
+        setStroke(dp(context, 1).coerceAtLeast(1), Color.argb(14, 0, 0, 0))
     }
 
-    fun emeraldHero(context: Context, radiusDp: Int = 24): GradientDrawable = GradientDrawable(
+    fun glassCard(context: Context, radiusDp: Int = 16): GradientDrawable = groupedCard(context, radiusDp)
+
+    fun emeraldHero(context: Context, radiusDp: Int = 20): GradientDrawable = GradientDrawable(
         GradientDrawable.Orientation.TL_BR,
-        intArrayOf(Color.rgb(34, 193, 144), emerald2, Color.rgb(12, 92, 68)),
+        intArrayOf(emerald2, emerald, Color.rgb(9, 102, 68)),
     ).apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = dpf(context, radiusDp.toFloat())
-        setStroke(dp(context, 1).coerceAtLeast(1), Color.argb(90, 255, 255, 255))
+        setStroke(dp(context, 1).coerceAtLeast(1), Color.argb(40, 255, 255, 255))
     }
 
-    fun emeraldPill(context: Context, radiusDp: Int = 24): Drawable {
-        val base = GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(emerald2, emerald),
-        ).apply {
+    fun emeraldPill(context: Context, radiusDp: Int = 14): Drawable {
+        val base = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dpf(context, radiusDp.toFloat())
+            setColor(emerald)
         }
-        return RippleDrawable(ColorStateList.valueOf(Color.argb(48, 255, 255, 255)), base, null)
+        return RippleDrawable(ColorStateList.valueOf(Color.argb(44, 255, 255, 255)), base, null)
     }
 
     fun circleSurface(context: Context, fill: Int = cardBg, stroke: Int = border): Drawable {
@@ -160,7 +142,7 @@ object UiKit {
             setColor(fill)
             if (Color.alpha(stroke) > 0) setStroke(dp(context, 1).coerceAtLeast(1), stroke)
         }
-        return RippleDrawable(ColorStateList.valueOf(Color.argb(30, 17, 23, 22)), base, null)
+        return RippleDrawable(ColorStateList.valueOf(Color.argb(26, 0, 0, 0)), base, null)
     }
 
     fun text(
@@ -177,37 +159,39 @@ object UiKit {
         setTextColor(color)
         typeface = when {
             mono -> monoFont(context, bold = bold)
-            bold && sizeSp >= 16f -> displayFont(context, bold = true)
-            bold -> bodyFont(context, bold = true)
-            medium -> bodyFont(context, bold = false)
-            else -> bodyFont(context, bold = false)
+            bold -> Typeface.create("sans-serif", Typeface.BOLD)
+            medium -> Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            else -> Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+        if (sizeSp >= 22f && bold && !mono) {
+            letterSpacing = -0.02f
         }
         includeFontPadding = false
     }
 
-    fun badge(context: Context, label: String, fg: Int = emerald, bg: Int = emeraldTint, radiusDp: Int = 10): TextView {
-        return text(context, label, 10.5f, fg, bold = true).apply {
+    fun badge(context: Context, label: String, fg: Int = emerald, bg: Int = emeraldTint, radiusDp: Int = 100): TextView {
+        return text(context, label, 11f, fg, medium = true).apply {
             background = rounded(context, bg, Color.TRANSPARENT, radiusDp, 0)
-            setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
+            setPadding(dp(context, 9), dp(context, 4), dp(context, 9), dp(context, 4))
             gravity = Gravity.CENTER
             maxLines = 1
         }
     }
 
     fun noteColors(colorName: String): Triple<Int, Int, Int> = when (colorName.lowercase()) {
-        "mint" -> Triple(Color.rgb(220, 252, 231), Color.rgb(20, 83, 45), Color.rgb(34, 197, 94))
-        "sky" -> Triple(Color.rgb(224, 242, 254), Color.rgb(7, 89, 133), Color.rgb(2, 132, 199))
-        "violet" -> Triple(Color.rgb(237, 233, 254), Color.rgb(76, 29, 149), Color.rgb(124, 58, 237))
-        "rose" -> Triple(Color.rgb(255, 228, 230), Color.rgb(136, 19, 55), Color.rgb(225, 29, 72))
-        "slate" -> Triple(Color.rgb(241, 245, 249), Color.rgb(51, 65, 85), Color.rgb(100, 116, 139))
-        else -> Triple(Color.rgb(255, 246, 216), Color.rgb(124, 79, 0), Color.rgb(244, 165, 28))
+        "mint" -> Triple(Color.argb(28, 52, 199, 89), Color.rgb(20, 108, 46), Color.TRANSPARENT)
+        "sky" -> Triple(Color.argb(24, 0, 122, 255), Color.rgb(0, 86, 179), Color.TRANSPARENT)
+        "violet" -> Triple(Color.argb(24, 88, 86, 214), Color.rgb(67, 65, 168), Color.TRANSPARENT)
+        "rose" -> Triple(Color.argb(22, 255, 59, 48), Color.rgb(190, 38, 30), Color.TRANSPARENT)
+        "slate" -> Triple(fieldFill, inkSoft, Color.TRANSPARENT)
+        else -> Triple(Color.argb(28, 255, 149, 0), Color.rgb(168, 92, 0), Color.TRANSPARENT)
     }
 
     fun osPalette(osName: String): Triple<IconKind, Int, Int> {
         val lc = osName.lowercase()
         return when {
             lc.contains("windows") -> Triple(IconKind.WINDOWS, sky, skyTint)
-            lc.contains("mac") || lc.contains("ios") -> Triple(IconKind.MAC, slate, slateTint)
+            lc.contains("mac") || lc.contains("ios") -> Triple(IconKind.MAC, Color.rgb(58, 58, 60), slateTint)
             lc.contains("linux") -> Triple(IconKind.LINUX, amber, amberTint)
             lc.contains("android") -> Triple(IconKind.ANDROID, emerald, emeraldTint)
             else -> Triple(IconKind.BROWSER, violet, violetTint)
@@ -218,45 +202,92 @@ object UiKit {
         return EditText(context).apply {
             this.hint = hint
             setText(value)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTextColor(ink)
-            setHintTextColor(subtleText)
+            setHintTextColor(muted)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setSingleLine(true)
             if (password) {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             }
-            background = rounded(context, cardAlt, border, 14, 1)
-            setPadding(dp(context, 14), dp(context, 13), dp(context, 14), dp(context, 13))
+            background = rounded(context, fieldFill, Color.TRANSPARENT, 12, 0)
+            setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(context, 10)
             }
         }
     }
 
+    /** Authentic iOS rounded Search Bar with leading magnifying-glass icon. */
+    fun searchBar(context: Context, hintText: String, initialValue: String = ""): Pair<LinearLayout, EditText> {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(context, trackFill, Color.TRANSPARENT, 12, 0)
+            setPadding(dp(context, 12), 0, dp(context, 8), 0)
+            minimumHeight = dp(context, 40)
+        }
+        row.addView(
+            ImageView(context).apply {
+                setImageDrawable(vectorIcon(context, IconKind.SEARCH, muted, 16))
+                layoutParams = LinearLayout.LayoutParams(dp(context, 16), dp(context, 16)).apply {
+                    rightMargin = dp(context, 8)
+                }
+            },
+        )
+        val edit = EditText(context).apply {
+            hint = hintText
+            setText(initialValue)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextColor(ink)
+            setHintTextColor(muted)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            setSingleLine(true)
+            background = null
+            setPadding(0, dp(context, 9), 0, dp(context, 9))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val clearBtn = ImageView(context).apply {
+            setImageDrawable(vectorIcon(context, IconKind.CLOSE, muted, 14))
+            visibility = if (initialValue.isNotBlank()) View.VISIBLE else View.GONE
+            setPadding(dp(context, 6), dp(context, 6), dp(context, 6), dp(context, 6))
+            setOnClickListener { edit.setText("") }
+        }
+        edit.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                clearBtn.visibility = if (!s.isNullOrEmpty()) View.VISIBLE else View.GONE
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        row.addView(edit)
+        row.addView(clearBtn)
+        return row to edit
+    }
+
     fun primaryButton(context: Context, label: String): Button {
         return Button(context).apply {
             text = label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
             setTextColor(Color.WHITE)
-            typeface = displayFont(context, bold = true)
-            letterSpacing = 0.02f
-            background = emeraldPill(context, 10)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            background = emeraldPill(context, 14)
             isAllCaps = false
             stateListAnimator = null
-            minHeight = dp(context, 48)
+            minHeight = dp(context, 50)
             attachPressScale(this)
         }
     }
 
-    fun softButton(context: Context, label: String, textColor: Int = ink, fill: Int = cardBg): Button {
+    fun softButton(context: Context, label: String, textColor: Int = ink, fill: Int = fieldFill): Button {
         return Button(context).apply {
             text = label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             setTextColor(textColor)
-            typeface = bodyFont(context, bold = true)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             background = RippleDrawable(
-                ColorStateList.valueOf(Color.argb(24, 17, 23, 22)),
-                rounded(context, fill, border, 10, 1),
+                ColorStateList.valueOf(Color.argb(24, 0, 0, 0)),
+                rounded(context, fill, Color.TRANSPARENT, 12, 0),
                 null,
             )
             isAllCaps = false
@@ -269,90 +300,88 @@ object UiKit {
     fun iconCircleButton(
         context: Context,
         kind: IconKind,
-        iconColor: Int = ink,
+        iconColor: Int = emerald,
         bgColor: Int = cardBg,
-        strokeColor: Int = border,
-        sizeDp: Int = 40,
-        iconDp: Int = 18,
+        strokeColor: Int = Color.argb(14, 0, 0, 0),
+        sizeDp: Int = 36,
+        iconDp: Int = 17,
         onClick: () -> Unit,
     ): FrameLayout {
         return FrameLayout(context).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(context, sizeDp), dp(context, sizeDp))
             background = circleSurface(context, bgColor, strokeColor)
-            isClickable = true
-            isFocusable = true
-            addView(ImageView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(context, sizeDp), dp(context, sizeDp))
+            val iv = ImageView(context).apply {
                 setImageDrawable(vectorIcon(context, kind, iconColor, iconDp))
                 layoutParams = FrameLayout.LayoutParams(dp(context, iconDp), dp(context, iconDp), Gravity.CENTER)
-            })
+            }
+            addView(iv)
             attachPressScale(this)
             setOnClickListener { onClick() }
         }
     }
 
+    /** Crisp iOS Settings-style squircle / circle icon tile. */
     fun pastelBadgeIcon(
         context: Context,
         kind: IconKind,
-        fgColor: Int,
-        bgColor: Int,
-        boxDp: Int = 42,
-        iconDp: Int = 20,
-        circle: Boolean = true,
+        fg: Int,
+        bg: Int,
+        boxDp: Int = 34,
+        iconDp: Int = 17,
+        circle: Boolean = false,
     ): FrameLayout {
         return FrameLayout(context).apply {
+            val radius = if (circle) boxDp / 2 else (boxDp * 0.26f).toInt().coerceAtLeast(8)
+            background = rounded(context, bg, Color.TRANSPARENT, radius, 0)
             layoutParams = LinearLayout.LayoutParams(dp(context, boxDp), dp(context, boxDp))
-            background = if (circle) {
-                GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(bgColor) }
-            } else {
-                rounded(context, bgColor, Color.TRANSPARENT, 13, 0)
-            }
             addView(ImageView(context).apply {
-                setImageDrawable(vectorIcon(context, kind, fgColor, iconDp))
+                setImageDrawable(vectorIcon(context, kind, fg, iconDp))
                 layoutParams = FrameLayout.LayoutParams(dp(context, iconDp), dp(context, iconDp), Gravity.CENTER)
             })
         }
     }
 
+    /** Solid saturated iOS Settings squircle tile with crisp white icon inside. */
+    fun iosSettingsIcon(
+        context: Context,
+        kind: IconKind,
+        bg: Int,
+        boxDp: Int = 30,
+        iconDp: Int = 16,
+    ): FrameLayout = pastelBadgeIcon(context, kind, Color.WHITE, bg, boxDp, iconDp, circle = false)
+
+    fun spacer(context: Context, heightDp: Int): View = View(context).apply {
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, heightDp))
+    }
+
     fun dividerView(context: Context, horizontalMarginDp: Int = 0): View = View(context).apply {
         setBackgroundColor(divider)
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 1).coerceAtLeast(1)).apply {
-            setMargins(dp(context, horizontalMarginDp), 0, dp(context, horizontalMarginDp), 0)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+            leftMargin = dp(context, horizontalMarginDp)
+            rightMargin = dp(context, horizontalMarginDp)
         }
     }
 
-    fun spinner(context: Context, sizeDp: Int = 40): ProgressBar = ProgressBar(context).apply {
-        isIndeterminate = true
-        indeterminateTintList = ColorStateList.valueOf(emerald2)
+    fun insetDividerView(context: Context, startMarginDp: Int = 56): View = View(context).apply {
+        setBackgroundColor(divider)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+            leftMargin = dp(context, startMarginDp)
+        }
+    }
+
+    fun spinner(context: Context, sizeDp: Int = 36): ProgressBar = ProgressBar(context).apply {
+        indeterminateTintList = ColorStateList.valueOf(emerald)
         layoutParams = LinearLayout.LayoutParams(dp(context, sizeDp), dp(context, sizeDp))
     }
 
-    fun spacer(context: Context, heightDp: Int): View = View(context).apply {
-        layoutParams = LinearLayout.LayoutParams(1, dp(context, heightDp))
-    }
-
-    fun animateIn(view: View, delayMs: Long = 0, fromYDp: Int = 14) {
-        view.animate().cancel()
+    fun animateIn(view: View, delayMs: Long = 0, fromYDp: Int = 10) {
         view.alpha = 0f
         view.translationY = dpf(view.context, fromYDp.toFloat())
         view.animate()
             .alpha(1f)
             .translationY(0f)
             .setStartDelay(delayMs)
-            .setDuration(260)
-            .setInterpolator(DecelerateInterpolator())
-            .start()
-    }
-
-    fun crossfadeContent(container: ViewGroup, newChild: View, slideRight: Boolean = true) {
-        val offset = dpf(container.context, if (slideRight) 22f else -22f)
-        container.removeAllViews()
-        newChild.alpha = 0f
-        newChild.translationX = offset
-        container.addView(newChild)
-        newChild.animate()
-            .alpha(1f)
-            .translationX(0f)
-            .setDuration(240)
+            .setDuration(280)
             .setInterpolator(DecelerateInterpolator())
             .start()
     }
@@ -361,7 +390,24 @@ object UiKit {
         view.animate()
             .alpha(0f)
             .setDuration(durationMs)
-            .withEndAction { view.visibility = View.GONE }
+            .withEndAction {
+                view.visibility = View.GONE
+                view.alpha = 1f
+            }
+            .start()
+    }
+
+    fun crossfadeContent(container: ViewGroup, nextView: View, slideRight: Boolean = true) {
+        val offset = dpf(container.context, if (slideRight) 14f else -14f)
+        container.removeAllViews()
+        nextView.alpha = 0f
+        nextView.translationX = offset
+        container.addView(nextView)
+        nextView.animate()
+            .alpha(1f)
+            .translationX(0f)
+            .setDuration(220)
+            .setInterpolator(DecelerateInterpolator())
             .start()
     }
 
@@ -369,15 +415,15 @@ object UiKit {
     fun attachPressScale(view: View) {
         view.setOnTouchListener { v, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90).start()
+                MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.97f).scaleY(0.97f).alpha(0.86f).setDuration(80).start()
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(140).setInterpolator(OvershootInterpolator(1.2f)).start()
+                    v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(140).setInterpolator(DecelerateInterpolator()).start()
             }
             false
         }
     }
 
-    /** Applies top/bottom system bar & display cutout insets safely for targetSdk 35 edge-to-edge. */
+    /** Applies top/bottom system bar & display cutout insets safely for edge-to-edge. */
     fun applySystemInsets(topTarget: View, bottomTarget: View) {
         val topPad = topTarget.paddingTop
         val botPad = bottomTarget.paddingBottom
@@ -393,58 +439,125 @@ object UiKit {
         }
     }
 
-    /** Soft animated pastel atmospheric aura backdrop aligned with the reference UI. */
+    /** Clean Apple Alert-style centered Yes/No confirmation dialog. */
+    fun showConfirmDialog(
+        context: Context,
+        title: String,
+        message: String,
+        confirmLabel: String = "Yes",
+        cancelLabel: String = "No",
+        destructive: Boolean = false,
+        onConfirm: () -> Unit,
+    ) {
+        val dialog = Dialog(context).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+        }
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = rounded(context, Color.argb(248, 255, 255, 255), Color.argb(20, 0, 0, 0), 20, 1)
+            elevation = dpf(context, 12f)
+            setPadding(0, dp(context, 22), 0, 0)
+        }
+        card.addView(
+            text(context, title, 17f, ink, bold = true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(context, 22), 0, dp(context, 22), 0)
+            },
+        )
+        card.addView(
+            text(context, message, 13.5f, inkSoft).apply {
+                gravity = Gravity.CENTER
+                setLineSpacing(dpf(context, 2f), 1f)
+                setPadding(dp(context, 22), dp(context, 6), dp(context, 22), dp(context, 20))
+            },
+        )
+        card.addView(dividerView(context))
+
+        val actions = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 48))
+        }
+        val cancelBtn = TextView(context).apply {
+            text = cancelLabel
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextColor(sky)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            background = RippleDrawable(ColorStateList.valueOf(Color.argb(24, 0, 0, 0)), null, null)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            setOnClickListener { dialog.dismiss() }
+        }
+        val vSep = View(context).apply {
+            setBackgroundColor(divider)
+            layoutParams = LinearLayout.LayoutParams(1, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        val confirmBtn = TextView(context).apply {
+            text = confirmLabel
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextColor(if (destructive) rose else emerald)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = RippleDrawable(ColorStateList.valueOf(Color.argb(24, 0, 0, 0)), null, null)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            setOnClickListener {
+                dialog.dismiss()
+                onConfirm()
+            }
+        }
+        actions.addView(cancelBtn)
+        actions.addView(vSep)
+        actions.addView(confirmBtn)
+        card.addView(actions)
+
+        val wrap = FrameLayout(context).apply {
+            setPadding(dp(context, 38), 0, dp(context, 38), 0)
+            addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        }
+        dialog.setContentView(wrap)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setGravity(Gravity.CENTER)
+            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
+            attributes = attributes.apply { dimAmount = 0.36f }
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        }
+        animateIn(card, 0, 8)
+        dialog.show()
+    }
+
+    /** Whisper-quiet Cupertino light canvas with ultra-soft atmospheric top glow. */
     class AmbientBackdropView(
         context: Context,
         private val topBias: Boolean = true,
     ) : View(context) {
         private val orbPaint1 = Paint(Paint.ANTI_ALIAS_FLAG)
         private val orbPaint2 = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val orbPaint3 = Paint(Paint.ANTI_ALIAS_FLAG)
         private val m1 = Matrix()
         private val m2 = Matrix()
-        private val m3 = Matrix()
-        private var phase = 0f
-        private var animator: ValueAnimator? = null
         private var cx1 = 0f
         private var cy1 = 0f
         private var cx2 = 0f
         private var cy2 = 0f
-        private var cx3 = 0f
-        private var cy3 = 0f
-        private val drift = dpf(context, 18f)
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             super.onSizeChanged(w, h, oldw, oldh)
             if (w <= 0 || h <= 0) return
             val yScale = if (topBias) 1f else 0.7f
-            cx1 = w * 0.16f
-            cy1 = h * 0.10f * yScale
-            val r1 = (w * 0.72f).coerceAtLeast(120f)
+            cx1 = w * 0.2f
+            cy1 = h * 0.08f * yScale
             orbPaint1.shader = RadialGradient(
-                0f, 0f, r1,
-                intArrayOf(Color.argb(64, 17, 184, 132), Color.argb(24, 52, 211, 153), Color.TRANSPARENT),
-                floatArrayOf(0f, 0.52f, 1f),
+                0f, 0f, (w * 0.8f).coerceAtLeast(120f),
+                intArrayOf(Color.argb(22, 16, 163, 127), Color.TRANSPARENT),
+                floatArrayOf(0f, 1f),
                 Shader.TileMode.CLAMP,
             )
-
-            cx2 = w * 0.86f
-            cy2 = h * 0.16f * yScale
-            val r2 = (w * 0.68f).coerceAtLeast(120f)
+            cx2 = w * 0.85f
+            cy2 = h * 0.14f * yScale
             orbPaint2.shader = RadialGradient(
-                0f, 0f, r2,
-                intArrayOf(Color.argb(58, 56, 189, 248), Color.argb(20, 125, 211, 252), Color.TRANSPARENT),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-
-            cx3 = w * 0.52f
-            cy3 = h * 0.30f * yScale
-            val r3 = (w * 0.60f).coerceAtLeast(120f)
-            orbPaint3.shader = RadialGradient(
-                0f, 0f, r3,
-                intArrayOf(Color.argb(38, 139, 92, 246), Color.argb(12, 167, 139, 250), Color.TRANSPARENT),
-                floatArrayOf(0f, 0.52f, 1f),
+                0f, 0f, (w * 0.7f).coerceAtLeast(120f),
+                intArrayOf(Color.argb(18, 0, 122, 255), Color.TRANSPARENT),
+                floatArrayOf(0f, 1f),
                 Shader.TileMode.CLAMP,
             )
         }
@@ -454,60 +567,16 @@ object UiKit {
             val w = width.toFloat()
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
-
-            val sinA = kotlin.math.sin(phase * Math.PI * 2.0).toFloat()
-            val cosA = kotlin.math.cos(phase * Math.PI * 2.0).toFloat()
-
-            m1.setTranslate(cx1 + drift * sinA, cy1 + drift * 0.6f * cosA)
+            m1.setTranslate(cx1, cy1)
             orbPaint1.shader?.setLocalMatrix(m1)
             canvas.drawRect(0f, 0f, w, h, orbPaint1)
-
-            m2.setTranslate(cx2 - drift * 0.8f * cosA, cy2 + drift * 0.8f * sinA)
+            m2.setTranslate(cx2, cy2)
             orbPaint2.shader?.setLocalMatrix(m2)
             canvas.drawRect(0f, 0f, w, h, orbPaint2)
-
-            m3.setTranslate(cx3 + drift * 0.6f * cosA, cy3 - drift * 0.5f * sinA)
-            orbPaint3.shader?.setLocalMatrix(m3)
-            canvas.drawRect(0f, 0f, w, h, orbPaint3)
-        }
-
-        override fun onAttachedToWindow() {
-            super.onAttachedToWindow()
-            startLoop()
-        }
-
-        override fun onDetachedFromWindow() {
-            stopLoop()
-            super.onDetachedFromWindow()
-        }
-
-        override fun onVisibilityChanged(changedView: View, visibility: Int) {
-            super.onVisibilityChanged(changedView, visibility)
-            if (visibility == VISIBLE) startLoop() else stopLoop()
-        }
-
-        private fun startLoop() {
-            if (animator != null || visibility != VISIBLE) return
-            animator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 9000L
-                repeatCount = ValueAnimator.INFINITE
-                repeatMode = ValueAnimator.RESTART
-                interpolator = AccelerateDecelerateInterpolator()
-                addUpdateListener {
-                    phase = it.animatedValue as Float
-                    postInvalidateOnAnimation()
-                }
-                start()
-            }
-        }
-
-        private fun stopLoop() {
-            animator?.cancel()
-            animator = null
         }
     }
 
-    /** Crisp animated toggle pill for GeckoView sidebar controls. */
+    /** Authentic Apple UISwitch toggle. */
     class AnimatedSwitch(
         context: Context,
         initialChecked: Boolean = false,
@@ -515,22 +584,22 @@ object UiKit {
     ) : FrameLayout(context) {
         private val track = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dpf(context, 13f)
+            cornerRadius = dpf(context, 15f)
         }
         private val thumb = View(context).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.WHITE)
             }
-            elevation = dpf(context, 2f)
+            elevation = dpf(context, 2.5f)
         }
-        private val trackOff = Color.rgb(203, 213, 225)
-        private val trackOn = emerald2
+        private val trackOff = Color.rgb(230, 230, 235)
+        private val trackOn = iosGreen
         private val eval = ArgbEvaluator()
-        private val wPx = dp(context, 46)
-        private val hPx = dp(context, 26)
-        private val thumbSize = dp(context, 20)
-        private val pad = dp(context, 3)
+        private val wPx = dp(context, 50)
+        private val hPx = dp(context, 30)
+        private val thumbSize = dp(context, 26)
+        private val pad = dp(context, 2)
 
         var checked: Boolean = initialChecked
             private set
@@ -558,7 +627,7 @@ object UiKit {
             val start = if (next) 0f else 1f
             ValueAnimator.ofFloat(start, target).apply {
                 duration = 200
-                interpolator = OvershootInterpolator(1.15f)
+                interpolator = DecelerateInterpolator()
                 addUpdateListener { applyVisual((it.animatedValue as Float).coerceIn(0f, 1f)) }
                 start()
             }
@@ -572,12 +641,12 @@ object UiKit {
         }
     }
 
-    /** Sliding segmented pill bar matching the reference UI's All / Income / Expense toggle. */
+    /** Authentic iOS UISegmentedControl: matte translucent track with sliding white pill. */
     class AnimatedPillSwitch(
         context: Context,
         private val labels: List<String>,
         initialIndex: Int = 0,
-        textSizeSp: Float = 12.5f,
+        textSizeSp: Float = 13f,
         private val onSelect: (Int) -> Unit,
     ) : FrameLayout(context) {
         private val pillIndicator = View(context)
@@ -590,20 +659,28 @@ object UiKit {
             private set
 
         init {
-            background = rounded(context, cardBg, border, 24, 1)
-            setPadding(dp(context, 4), dp(context, 4), dp(context, 4), dp(context, 4))
-            pillIndicator.background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(emerald2, emerald),
-            ).apply {
+            background = rounded(context, trackFill, Color.TRANSPARENT, 10, 0)
+            setPadding(dp(context, 3), dp(context, 3), dp(context, 3), dp(context, 3))
+            pillIndicator.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dpf(context, 20f)
+                cornerRadius = dpf(context, 8f)
+                setColor(Color.WHITE)
+                setStroke(1, Color.argb(14, 0, 0, 0))
             }
+            pillIndicator.elevation = dpf(context, 2f)
             addView(pillIndicator, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(row)
 
             labels.forEachIndexed { idx, label ->
-                val btn = text(context, label, textSizeSp, if (idx == selectedIndex) Color.WHITE else muted, bold = true).apply {
+                val isSel = idx == selectedIndex
+                val btn = text(
+                    context,
+                    label,
+                    textSizeSp,
+                    if (isSel) ink else inkSoft,
+                    bold = isSel,
+                    medium = !isSel,
+                ).apply {
                     gravity = Gravity.CENTER
                     maxLines = 1
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
@@ -629,7 +706,9 @@ object UiKit {
             val safe = index.coerceIn(0, (labels.size - 1).coerceAtLeast(0))
             selectedIndex = safe
             buttons.forEachIndexed { i, tv ->
-                tv.setTextColor(if (i == safe) Color.WHITE else muted)
+                val sel = i == safe
+                tv.setTextColor(if (sel) ink else inkSoft)
+                tv.typeface = Typeface.create(if (sel) "sans-serif" else "sans-serif-medium", if (sel) Typeface.BOLD else Typeface.NORMAL)
             }
             positionIndicator(animate)
         }
@@ -646,19 +725,19 @@ object UiKit {
                 pillIndicator.layoutParams = lp
             }
             if (animate) {
-                pillIndicator.animate().translationX(targetX).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
+                pillIndicator.animate().translationX(targetX).setDuration(200).setInterpolator(DecelerateInterpolator()).start()
             } else {
                 pillIndicator.translationX = targetX
             }
         }
     }
 
-    /** Smooth rounded progress bar matching Screen 3's budget & category progress tracks. */
+    /** Clean Apple-thin rounded progress bar. */
     class AnimatedProgressBar(
         context: Context,
-        private val barColor: Int = emerald2,
-        private val trackColor: Int = Color.rgb(233, 238, 245),
-        heightDp: Int = 8,
+        private val barColor: Int = emerald,
+        private val trackColor: Int = Color.rgb(229, 229, 234),
+        heightDp: Int = 5,
     ) : FrameLayout(context) {
         private val fill = View(context)
         private var fraction = 0f
@@ -666,12 +745,10 @@ object UiKit {
         init {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, heightDp))
             background = rounded(context, trackColor, Color.TRANSPARENT, heightDp, 0)
-            fill.background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(barColor, emerald),
-            ).apply {
+            fill.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dpf(context, heightDp.toFloat())
+                setColor(barColor)
             }
             addView(fill, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT))
         }
@@ -687,7 +764,7 @@ object UiKit {
                     fill.layoutParams = (fill.layoutParams as LayoutParams).apply { width = (totalW * clamped).toInt() }
                 } else {
                     ValueAnimator.ofFloat(start, clamped).apply {
-                        duration = 420
+                        duration = 360
                         interpolator = DecelerateInterpolator()
                         addUpdateListener { anim ->
                             val v = anim.animatedValue as Float
@@ -700,7 +777,7 @@ object UiKit {
         }
     }
 
-    /** Draws crisp vector-style icons directly on a Bitmap so zero drawable assets are needed. */
+    /** Draws crisp SF-style stroke icons directly on a Bitmap. */
     fun vectorIcon(context: Context, kind: IconKind, color: Int, sizeDp: Int = 20): Drawable {
         val px = dp(context, sizeDp).coerceAtLeast(24)
         val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
@@ -708,7 +785,7 @@ object UiKit {
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color
             style = Paint.Style.STROKE
-            strokeWidth = px * 0.085f
+            strokeWidth = px * 0.08f
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
@@ -805,16 +882,15 @@ object UiKit {
                 c.drawPath(path, stroke)
             }
             IconKind.MORE -> {
-                c.drawCircle(p(12f, 1f), p(6f, 1f), p(1.4f, 1f), fill)
+                c.drawCircle(p(6f, 1f), p(12f, 1f), p(1.4f, 1f), fill)
                 c.drawCircle(p(12f, 1f), p(12f, 1f), p(1.4f, 1f), fill)
-                c.drawCircle(p(12f, 1f), p(18f, 1f), p(1.4f, 1f), fill)
+                c.drawCircle(p(18f, 1f), p(12f, 1f), p(1.4f, 1f), fill)
             }
             IconKind.SHARE -> {
-                c.drawCircle(p(18f, 1f), p(5.5f, 1f), p(2.4f, 1f), stroke)
-                c.drawCircle(p(6f, 1f), p(12f, 1f), p(2.4f, 1f), stroke)
-                c.drawCircle(p(18f, 1f), p(18.5f, 1f), p(2.4f, 1f), stroke)
-                c.drawLine(p(8.2f, 1f), p(10.8f, 1f), p(15.8f, 1f), p(6.7f, 1f), stroke)
-                c.drawLine(p(8.2f, 1f), p(13.2f, 1f), p(15.8f, 1f), p(17.3f, 1f), stroke)
+                c.drawRoundRect(RectF(p(5f, 1f), p(10f, 1f), p(19f, 1f), p(20.5f, 1f)), p(2.2f, 1f), p(2.2f, 1f), stroke)
+                c.drawLine(p(12f, 1f), p(3.5f, 1f), p(12f, 1f), p(14f, 1f), stroke)
+                c.drawLine(p(8.5f, 1f), p(7f, 1f), p(12f, 1f), p(3.5f, 1f), stroke)
+                c.drawLine(p(15.5f, 1f), p(7f, 1f), p(12f, 1f), p(3.5f, 1f), stroke)
             }
             IconKind.DELETE -> {
                 c.drawLine(p(4f, 1f), p(6.5f, 1f), p(20f, 1f), p(6.5f, 1f), stroke)
@@ -949,6 +1025,10 @@ object UiKit {
                 }
                 c.drawPath(eye, stroke)
                 c.drawCircle(p(12f, 1f), p(12f, 1f), p(2.6f, 1f), stroke)
+            }
+            IconKind.SEARCH -> {
+                c.drawCircle(p(10.5f, 1f), p(10.5f, 1f), p(6f, 1f), stroke)
+                c.drawLine(p(15f, 1f), p(15f, 1f), p(20f, 1f), p(20f, 1f), stroke)
             }
         }
         return BitmapDrawable(context.resources, bmp)

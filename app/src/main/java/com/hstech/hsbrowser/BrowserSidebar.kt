@@ -11,7 +11,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -123,7 +122,7 @@ class BrowserSidebar(
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         scrim = View(context).apply {
-            setBackgroundColor(Color.argb(130, 15, 23, 42))
+            setBackgroundColor(Color.argb(105, 0, 0, 0))
             alpha = 0f
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             setOnClickListener { close() }
@@ -132,45 +131,37 @@ class BrowserSidebar(
 
         drawerPanel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiKit.rounded(context, UiKit.bgCanvas, UiKit.border, 0, 0)
+            setBackgroundColor(UiKit.bgCanvas)
             elevation = dp(16).toFloat()
             isClickable = true
             translationX = -drawerWidthPx.toFloat()
             layoutParams = FrameLayout.LayoutParams(drawerWidthPx, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START)
         }
 
-        // Top ambient-backed header container
-        val headerWrap = FrameLayout(context).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        }
-        headerWrap.addView(
-            UiKit.AmbientBackdropView(context, topBias = true),
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(164)),
-        )
-
+        // Clean Apple White Frosted Drawer Header
         val headerInner = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(14), dp(12))
+            setBackgroundColor(Color.argb(248, 255, 255, 255))
+            setPadding(dp(16), dp(14), dp(16), dp(12))
         }
-        headerInner.addView(buildHeroCard())
+        headerInner.addView(buildHeaderBlock())
 
         tabSwitcher = UiKit.AnimatedPillSwitch(
             context,
             listOf("Controls", "Cookies", "Bookmarks", "Info"),
             currentTab.ordinal,
-            textSizeSp = 11f,
+            textSizeSp = 11.5f,
         ) { idx ->
             currentTab = DrawerTab.entries[idx]
             if (currentTab == DrawerTab.COOKIES) onRequestLiveCookies()
             renderTab(animate = true)
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)).apply {
                 topMargin = dp(12)
             }
         }
         headerInner.addView(tabSwitcher)
-        headerWrap.addView(headerInner)
-        drawerPanel.addView(headerWrap)
+        drawerPanel.addView(headerInner)
         drawerPanel.addView(UiKit.dividerView(context))
 
         tabHost = FrameLayout(context).apply {
@@ -181,26 +172,23 @@ class BrowserSidebar(
 
         ViewCompat.setOnApplyWindowInsetsListener(drawerPanel) { _, insets ->
             val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            headerInner.setPadding(dp(16), dp(14) + sys.top, dp(14), dp(12))
+            headerInner.setPadding(dp(16), dp(14) + sys.top, dp(16), dp(12))
             tabHost.setPadding(0, 0, 0, sys.bottom)
             insets
         }
     }
 
-    private fun buildHeroCard(): LinearLayout {
+    private fun buildHeaderBlock(): LinearLayout {
         val profile = getProfile()
-        val card = LinearLayout(context).apply {
+        val wrap = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiKit.emeraldHero(context, 20)
-            elevation = dp(5).toFloat()
-            setPadding(dp(14), dp(14), dp(14), dp(14))
         }
         val topRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         val avatar = FrameLayout(context).apply {
-            background = UiKit.rounded(context, Color.argb(46, 255, 255, 255), Color.argb(80, 255, 255, 255), 14, 1)
+            background = UiKit.emeraldHero(context, 12)
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
             addView(UiKit.text(context, profile.initial, 16f, Color.WHITE, bold = true).apply {
                 layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
@@ -209,13 +197,13 @@ class BrowserSidebar(
         topRow.addView(avatar)
         topRow.addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), 0, dp(6), 0)
+            setPadding(dp(12), 0, dp(8), 0)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            addView(UiKit.text(context, profile.name, 15.5f, Color.WHITE, bold = true).apply {
+            addView(UiKit.text(context, profile.name, 16.5f, UiKit.ink, bold = true).apply {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             })
-            addView(UiKit.text(context, "${profile.osName} • ${profile.routeLabel}", 11f, Color.argb(225, 232, 245, 239)).apply {
+            addView(UiKit.text(context, "${profile.osName} • ${profile.routeLabel}", 12f, UiKit.muted).apply {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 setPadding(0, dp(2), 0, 0)
@@ -225,23 +213,23 @@ class BrowserSidebar(
             UiKit.iconCircleButton(
                 context,
                 UiKit.IconKind.CLOSE,
-                iconColor = Color.WHITE,
-                bgColor = Color.argb(44, 255, 255, 255),
-                strokeColor = Color.argb(75, 255, 255, 255),
-                sizeDp = 32,
+                iconColor = UiKit.muted,
+                bgColor = UiKit.fieldFill,
+                strokeColor = Color.TRANSPARENT,
+                sizeDp = 30,
                 iconDp = 14,
             ) { close() },
         )
-        card.addView(topRow)
+        wrap.addView(topRow)
 
         val badges = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(10), 0, 0)
         }
         headerBadgesRow = badges
-        card.addView(badges)
+        wrap.addView(badges)
         refreshHeaderBadges()
-        return card
+        return wrap
     }
 
     fun refreshHeaderBadges() {
@@ -251,16 +239,16 @@ class BrowserSidebar(
         val cloudCount = getCloudCookies().size
         val bkCount = getBookmarks().size
         row.removeAllViews()
-        fun addPill(label: String) {
-            row.addView(UiKit.badge(context, label, Color.WHITE, Color.argb(46, 255, 255, 255), 9).apply {
+        fun addPill(label: String, fg: Int, bg: Int) {
+            row.addView(UiKit.badge(context, label, fg, bg, 100).apply {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     rightMargin = dp(6)
                 }
             })
         }
-        addPill(if (state.desktopView) "Desktop View" else "Mobile View")
-        addPill("${if (liveCount > 0) liveCount else cloudCount} Cookies")
-        addPill("$bkCount Bookmarks")
+        addPill(if (state.desktopView) "Desktop" else "Mobile", UiKit.emerald, UiKit.emeraldTint)
+        addPill("${if (liveCount > 0) liveCount else cloudCount} Cookies", UiKit.inkSoft, UiKit.fieldFill)
+        addPill("$bkCount Bookmarks", UiKit.inkSoft, UiKit.fieldFill)
     }
 
     fun open() = openTab(null)
@@ -282,7 +270,7 @@ class BrowserSidebar(
         scrim.animate().alpha(1f).setDuration(220).start()
         drawerPanel.animate()
             .translationX(0f)
-            .setDuration(250)
+            .setDuration(240)
             .setInterpolator(DecelerateInterpolator())
             .start()
     }
@@ -295,7 +283,7 @@ class BrowserSidebar(
         scrim.animate().alpha(0f).setDuration(190).start()
         drawerPanel.animate()
             .translationX(-drawerWidthPx.toFloat())
-            .setDuration(210)
+            .setDuration(200)
             .setInterpolator(DecelerateInterpolator())
             .withEndAction {
                 if (!isOpen) rootOverlay.visibility = View.GONE
@@ -329,45 +317,42 @@ class BrowserSidebar(
         val scroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false }
         val col = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(22))
+            setPadding(dp(14), dp(10), dp(14), dp(24))
         }
         val state = getState()
 
-        col.addView(sectionTitle("View & Navigation"))
+        col.addView(sectionTitle("VIEW & NAVIGATION"))
         val viewCard = sectionCard()
         viewCard.addView(
             switchRow(
                 icon = if (state.desktopView) UiKit.IconKind.DESKTOP else UiKit.IconKind.PHONE,
-                fg = UiKit.emerald,
-                bg = UiKit.emeraldTint,
+                iconBg = UiKit.emerald,
                 title = "Desktop View",
-                subtitleFor = { on -> if (on) "980px desktop layout active" else "Mobile responsive view active" },
+                subtitleFor = { on -> if (on) "980px desktop layout" else "Mobile responsive view" },
                 checked = state.desktopView,
             ) { on ->
                 onToggleDesktopView(on)
                 refreshHeaderBadges()
             },
         )
-        viewCard.addView(UiKit.dividerView(context, 4))
+        viewCard.addView(UiKit.insetDividerView(context, 56))
         viewCard.addView(
             switchRow(
                 icon = UiKit.IconKind.BROWSER,
-                fg = UiKit.sky,
-                bg = UiKit.skyTint,
+                iconBg = UiKit.sky,
                 title = "Force Mobile User-Agent",
-                subtitleFor = { on -> if (on) "Sending Android Mobile UA header" else "Using synced profile User-Agent" },
+                subtitleFor = { on -> if (on) "Android Mobile UA" else "Synced desktop profile UA" },
                 checked = state.forceMobileUa,
             ) { on ->
                 onToggleMobileUa(on)
                 refreshHeaderBadges()
             },
         )
-        viewCard.addView(UiKit.dividerView(context, 4))
+        viewCard.addView(UiKit.insetDividerView(context, 56))
         viewCard.addView(
             switchRow(
                 icon = UiKit.IconKind.BOOKMARK,
-                fg = UiKit.amber,
-                bg = UiKit.amberTint,
+                iconBg = UiKit.amber,
                 title = "Show Bookmarks Bar",
                 subtitleFor = { _ -> "${getBookmarks().size} cloud bookmarks synced" },
                 checked = state.showBookmarksBar,
@@ -377,93 +362,90 @@ class BrowserSidebar(
         )
         col.addView(viewCard)
 
-        col.addView(sectionTitle("Session Tweaks (Local Only)"))
+        col.addView(sectionTitle("LOCAL SESSION TWEAKS"))
         col.addView(
-            UiKit.text(context, "Changes apply only to this mobile session — desktop sync is untouched.", 11f, UiKit.muted).apply {
-                setPadding(dp(2), 0, 0, dp(8))
+            UiKit.text(context, "Applies locally only — desktop cloud sync stays untouched.", 11.5f, UiKit.muted).apply {
+                setPadding(dp(12), 0, dp(4), dp(8))
             },
         )
         val tweaksCard = sectionCard()
 
         val rtcModes = listOf("based_on_ip", "disable", "real")
         val rtcIdx = rtcModes.indexOf(state.webrtcMode).coerceAtLeast(0)
-        tweaksCard.addView(UiKit.text(context, "WebRTC Protection", 12.5f, UiKit.ink, bold = true).apply {
-            setPadding(dp(2), dp(6), 0, dp(6))
-        })
         tweaksCard.addView(
-            UiKit.AnimatedPillSwitch(context, listOf("Masked", "Off", "Real IP"), rtcIdx) { idx ->
+            UiKit.text(context, "WebRTC Protection", 13.5f, UiKit.ink, medium = true).apply {
+                setPadding(dp(14), dp(12), dp(14), dp(8))
+            },
+        )
+        tweaksCard.addView(
+            UiKit.AnimatedPillSwitch(context, listOf("Masked", "Off", "Real IP"), rtcIdx, textSizeSp = 12f) { idx ->
                 state.webrtcMode = rtcModes[idx]
                 onTweaksUpdated(true)
             }.apply {
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)).apply {
-                    bottomMargin = dp(8)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)).apply {
+                    setMargins(dp(14), 0, dp(14), dp(12))
                 }
             },
         )
-        tweaksCard.addView(UiKit.dividerView(context, 4))
+        tweaksCard.addView(UiKit.insetDividerView(context, 56))
         tweaksCard.addView(
             switchRow(
                 icon = UiKit.IconKind.GLOBE,
-                fg = UiKit.violet,
-                bg = UiKit.violetTint,
+                iconBg = UiKit.violet,
                 title = "Geolocation Spoofing",
-                subtitleFor = { on -> if (on) "Allows profile coordinates" else "Blocks site location requests" },
+                subtitleFor = { on -> if (on) "Profile coordinates active" else "Site location blocked" },
                 checked = state.geoEnabled,
             ) { on ->
                 state.geoEnabled = on
                 onTweaksUpdated(true)
             },
         )
-        tweaksCard.addView(UiKit.dividerView(context, 4))
+        tweaksCard.addView(UiKit.insetDividerView(context, 56))
         tweaksCard.addView(
             switchRow(
                 icon = UiKit.IconKind.SHIELD,
-                fg = UiKit.emerald,
-                bg = UiKit.emeraldTint,
+                iconBg = UiKit.emerald,
                 title = "Canvas Fingerprint Noise",
-                subtitleFor = { on -> if (on) "Per-profile canvas readback noise ON" else "Canvas fingerprint noise OFF" },
+                subtitleFor = { on -> if (on) "Readback noise ON" else "Noise OFF" },
                 checked = state.canvasNoise,
             ) { on ->
                 state.canvasNoise = on
                 onTweaksUpdated(true)
             },
         )
-        tweaksCard.addView(UiKit.dividerView(context, 4))
+        tweaksCard.addView(UiKit.insetDividerView(context, 56))
         tweaksCard.addView(
             switchRow(
                 icon = UiKit.IconKind.SLIDERS,
-                fg = UiKit.sky,
-                bg = UiKit.skyTint,
+                iconBg = UiKit.sky,
                 title = "Audio Fingerprint Noise",
-                subtitleFor = { on -> if (on) "Per-profile AudioBuffer noise ON" else "Audio noise OFF" },
+                subtitleFor = { on -> if (on) "AudioBuffer noise ON" else "Noise OFF" },
                 checked = state.audioNoise,
             ) { on ->
                 state.audioNoise = on
                 onTweaksUpdated(true)
             },
         )
-        tweaksCard.addView(UiKit.dividerView(context, 4))
+        tweaksCard.addView(UiKit.insetDividerView(context, 56))
         tweaksCard.addView(
             switchRow(
                 icon = UiKit.IconKind.CPU,
-                fg = UiKit.amber,
-                bg = UiKit.amberTint,
+                iconBg = UiKit.amber,
                 title = "JavaScript Execution",
-                subtitleFor = { on -> if (on) "Page JavaScript engine enabled" else "JavaScript execution disabled" },
+                subtitleFor = { on -> if (on) "Enabled" else "Disabled" },
                 checked = state.allowJavascript,
             ) { on ->
                 state.allowJavascript = on
                 onTweaksUpdated(true)
             },
         )
-        tweaksCard.addView(UiKit.dividerView(context, 4))
+        tweaksCard.addView(UiKit.insetDividerView(context, 56))
         tweaksCard.addView(
             switchRow(
                 icon = UiKit.IconKind.LOCK,
-                fg = UiKit.rose,
-                bg = UiKit.roseTint,
+                iconBg = UiKit.rose,
                 title = "Tracking Protection",
-                subtitleFor = { on -> if (on) "Mozilla ETP shield ON" else "ETP off (recommended for FB/SSO)" },
+                subtitleFor = { on -> if (on) "Mozilla ETP shield ON" else "Off (recommended for SSO)" },
                 checked = state.trackingProtection,
             ) { on ->
                 state.trackingProtection = on
@@ -472,19 +454,19 @@ class BrowserSidebar(
         )
         col.addView(tweaksCard)
 
-        col.addView(sectionTitle("Quick Actions"))
+        col.addView(sectionTitle("QUICK ACTIONS"))
         val actionsCard = sectionCard()
-        actionsCard.addView(actionRow(UiKit.IconKind.HOME, UiKit.emerald, UiKit.emeraldTint, "Open Start URL") {
+        actionsCard.addView(actionRow(UiKit.IconKind.HOME, UiKit.emerald, "Open Start URL") {
             close()
             onOpenStartUrl()
         })
-        actionsCard.addView(UiKit.dividerView(context, 4))
-        actionsCard.addView(actionRow(UiKit.IconKind.SYNC, UiKit.sky, UiKit.skyTint, "Re-Sync Cloud Cookies & Bookmarks") {
+        actionsCard.addView(UiKit.insetDividerView(context, 56))
+        actionsCard.addView(actionRow(UiKit.IconKind.SYNC, UiKit.sky, "Re-Sync Cookies & Bookmarks") {
             close()
             onRefreshCloudSync()
         })
-        actionsCard.addView(UiKit.dividerView(context, 4))
-        actionsCard.addView(actionRow(UiKit.IconKind.BELL, UiKit.violet, UiKit.violetTint, "Inspect Launch Logs") {
+        actionsCard.addView(UiKit.insetDividerView(context, 56))
+        actionsCard.addView(actionRow(UiKit.IconKind.BELL, UiKit.violet, "Launch Logs") {
             close()
             onOpenLogs()
         })
@@ -510,29 +492,29 @@ class BrowserSidebar(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        topStats.addView(UiKit.pastelBadgeIcon(context, UiKit.IconKind.COOKIE, UiKit.emerald, UiKit.emeraldTint, 36, 18, true))
+        topStats.addView(UiKit.iosSettingsIcon(context, UiKit.IconKind.COOKIE, UiKit.emerald, 32, 17))
         topStats.addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), 0, dp(6), 0)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            addView(UiKit.text(context, "Live: ${liveList.size} • Cloud: ${cloudList.size}", 13.5f, UiKit.ink, bold = true))
-            addView(UiKit.text(context, "Store: ${getStoreLabel().ifBlank { "firefox-default" }}", 11f, UiKit.muted))
+            addView(UiKit.text(context, "Live: ${liveList.size} • Cloud: ${cloudList.size}", 14f, UiKit.ink, bold = true))
+            addView(UiKit.text(context, "Store: ${getStoreLabel().ifBlank { "firefox-default" }}", 11.5f, UiKit.muted))
         })
         val eyeBtn = UiKit.iconCircleButton(
             context,
             UiKit.IconKind.EYE,
-            iconColor = if (revealCookieValues) UiKit.emerald else UiKit.muted,
-            bgColor = if (revealCookieValues) UiKit.emeraldTint else UiKit.cardAlt,
-            strokeColor = if (revealCookieValues) UiKit.emeraldBorder else UiKit.border,
-            sizeDp = 34,
-            iconDp = 16,
+            iconColor = if (revealCookieValues) Color.WHITE else UiKit.muted,
+            bgColor = if (revealCookieValues) UiKit.emerald else UiKit.fieldFill,
+            strokeColor = Color.TRANSPARENT,
+            sizeDp = 32,
+            iconDp = 15,
         ) {
             revealCookieValues = !revealCookieValues
             renderTab(animate = false)
         }
         topStats.addView(eyeBtn)
         topStats.addView(
-            UiKit.iconCircleButton(context, UiKit.IconKind.RELOAD, UiKit.sky, UiKit.skyTint, Color.TRANSPARENT, 34, 15) {
+            UiKit.iconCircleButton(context, UiKit.IconKind.RELOAD, UiKit.sky, UiKit.skyTint, Color.TRANSPARENT, 32, 14) {
                 onRequestLiveCookies()
                 Toast.makeText(context, "Refreshing live cookie jar...", Toast.LENGTH_SHORT).show()
             }.apply {
@@ -545,22 +527,20 @@ class BrowserSidebar(
             context,
             listOf("Live Jar (${liveList.size})", "Cloud (${cloudList.size})"),
             if (showLiveCookies) 0 else 1,
+            textSizeSp = 12f,
         ) { idx ->
             showLiveCookies = idx == 0
             renderTab(animate = false)
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)).apply {
                 topMargin = dp(10)
             }
         }
         summaryCard.addView(sourceSwitch)
         wrap.addView(summaryCard)
 
-        val searchBox = UiKit.input(context, "Search domain or cookie name...", cookieSearch).apply {
-            background = UiKit.rounded(context, UiKit.cardBg, UiKit.border, 14, 1)
-            setPadding(dp(12), dp(9), dp(12), dp(9))
-        }
-        wrap.addView(searchBox)
+        val (searchRow, searchInput) = UiKit.searchBar(context, "Search domain or cookie name...", cookieSearch)
+        wrap.addView(searchRow)
 
         val listScroll = ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
@@ -583,8 +563,8 @@ class BrowserSidebar(
                 listCol.addView(
                     UiKit.text(
                         context,
-                        if (rawList.isEmpty()) "No cookies found in this view yet." else "No cookies match \"$cookieSearch\".",
-                        12.5f,
+                        if (rawList.isEmpty()) "No cookies found yet." else "No cookies match \"$cookieSearch\".",
+                        13f,
                         UiKit.muted,
                     ).apply {
                         gravity = Gravity.CENTER
@@ -597,14 +577,14 @@ class BrowserSidebar(
                 listCol.addView(buildCookieCard(cookie))
             }
             if (filtered.size > 150) {
-                listCol.addView(UiKit.text(context, "Showing first 150 of ${filtered.size} cookies. Narrow with search.", 11f, UiKit.muted).apply {
+                listCol.addView(UiKit.text(context, "Showing first 150 of ${filtered.size}. Narrow with search.", 11.5f, UiKit.muted).apply {
                     gravity = Gravity.CENTER
                     setPadding(0, dp(6), 0, dp(14))
                 })
             }
         }
 
-        searchBox.addTextChangedListener(object : TextWatcher {
+        searchInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 cookieSearch = s?.toString().orEmpty()
@@ -620,7 +600,7 @@ class BrowserSidebar(
     private fun buildCookieCard(cookie: CookieInspectorItem): LinearLayout {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiKit.glassCard(context, 15)
+            background = UiKit.groupedCard(context, 13)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(8)
@@ -630,20 +610,20 @@ class BrowserSidebar(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(UiKit.text(context, cookie.name, 13f, UiKit.ink, bold = true).apply {
+        header.addView(UiKit.text(context, cookie.name, 13.5f, UiKit.ink, bold = true).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
-        header.addView(UiKit.badge(context, cookie.domain.ifBlank { "host" }, UiKit.emerald, UiKit.emeraldTint, 8))
+        header.addView(UiKit.badge(context, cookie.domain.ifBlank { "host" }, UiKit.emerald, UiKit.emeraldTint, 100))
         card.addView(header)
 
         val previewVal = if (revealCookieValues) {
             cookie.value.ifBlank { "(empty)" }
         } else {
-            "•••••••••••• (${cookie.value.length} chars) • tap eye above"
+            "•••••••••••• (${cookie.value.length} chars)"
         }
-        val valView = UiKit.text(context, previewVal, 11f, if (revealCookieValues) UiKit.inkSoft else UiKit.subtleText, mono = true).apply {
+        val valView = UiKit.text(context, previewVal, 11f, if (revealCookieValues) UiKit.inkSoft else UiKit.muted, mono = true).apply {
             maxLines = if (revealCookieValues) 3 else 1
             ellipsize = TextUtils.TruncateAt.END
             setPadding(0, dp(5), 0, dp(6))
@@ -652,7 +632,7 @@ class BrowserSidebar(
 
         val flags = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         fun addFlag(label: String, fg: Int, bg: Int) {
-            flags.addView(UiKit.badge(context, label, fg, bg, 7).apply {
+            flags.addView(UiKit.badge(context, label, fg, bg, 100).apply {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     rightMargin = dp(5)
                 }
@@ -668,7 +648,7 @@ class BrowserSidebar(
                 SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date((cookie.expirationDate * 1000.0).toLong()))
             }.getOrElse { "Persistent" }
         }
-        addFlag(expText, UiKit.slate, UiKit.slateTint)
+        addFlag(expText, UiKit.inkSoft, UiKit.fieldFill)
         card.addView(flags)
 
         if (revealCookieValues) {
@@ -686,21 +666,22 @@ class BrowserSidebar(
         val scroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false }
         val col = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(22))
+            setPadding(dp(14), dp(12), dp(14), dp(24))
         }
         val bookmarks = getBookmarks()
 
         val headerRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), 0, dp(2), dp(10))
+            setPadding(dp(4), 0, dp(2), dp(10))
         }
-        headerRow.addView(UiKit.text(context, "Cloud Bookmarks (${bookmarks.size})", 14.5f, UiKit.ink, bold = true).apply {
+        headerRow.addView(UiKit.text(context, "BOOKMARKS (${bookmarks.size})", 12f, UiKit.muted, medium = true).apply {
+            letterSpacing = 0.04f
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         headerRow.addView(
             UiKit.softButton(context, "Sync", UiKit.emerald, UiKit.emeraldTint).apply {
-                minHeight = dp(34)
+                minHeight = dp(32)
                 setPadding(dp(14), 0, dp(14), 0)
                 setOnClickListener {
                     close()
@@ -715,43 +696,43 @@ class BrowserSidebar(
             emptyCard.addView(
                 UiKit.text(
                     context,
-                    "No cloud bookmarks found in this profile's sync package or metadata yet.\n\nBookmarks saved on HS Browser PC sync here automatically.",
-                    12.5f,
+                    "No cloud bookmarks synced for this profile yet.",
+                    13f,
                     UiKit.muted,
-                ).apply { setPadding(dp(4), dp(8), dp(4), dp(8)) },
+                ).apply { setPadding(dp(16), dp(18), dp(16), dp(18)) },
             )
             col.addView(emptyCard)
         } else {
             val listCard = sectionCard()
             bookmarks.forEachIndexed { idx, bk ->
-                if (idx > 0) listCard.addView(UiKit.dividerView(context, 4))
+                if (idx > 0) listCard.addView(UiKit.insetDividerView(context, 56))
                 val row = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(2), dp(10), dp(2), dp(10))
+                    setPadding(dp(14), dp(11), dp(14), dp(11))
                     UiKit.attachPressScale(this)
                     setOnClickListener {
                         close()
                         onNavigateBookmark(bk)
                     }
                 }
-                row.addView(UiKit.pastelBadgeIcon(context, UiKit.IconKind.STAR, UiKit.amber, UiKit.amberTint, 36, 17, true))
+                row.addView(UiKit.iosSettingsIcon(context, UiKit.IconKind.STAR, UiKit.amber, 30, 15))
                 row.addView(LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(dp(10), 0, dp(8), 0)
+                    setPadding(dp(12), 0, dp(8), 0)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    addView(UiKit.text(context, bk.name, 13.5f, UiKit.ink, bold = true).apply {
+                    addView(UiKit.text(context, bk.name, 14f, UiKit.ink, medium = true).apply {
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
                     })
-                    addView(UiKit.text(context, bk.url, 11f, UiKit.muted).apply {
+                    addView(UiKit.text(context, bk.url, 11.5f, UiKit.muted).apply {
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
                         setPadding(0, dp(2), 0, 0)
                     })
                 })
                 if (bk.folder.isNotBlank()) {
-                    row.addView(UiKit.badge(context, bk.folder, UiKit.slate, UiKit.slateTint, 8))
+                    row.addView(UiKit.badge(context, bk.folder, UiKit.inkSoft, UiKit.fieldFill, 100))
                 }
                 row.addView(ImageView(context).apply {
                     setImageDrawable(UiKit.vectorIcon(context, UiKit.IconKind.CHEVRON_RIGHT, UiKit.subtleText, 15))
@@ -770,34 +751,35 @@ class BrowserSidebar(
         val scroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false }
         val col = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(22))
+            setPadding(dp(14), dp(12), dp(14), dp(24))
         }
         val profile = getProfile()
         val state = getState()
 
+        col.addView(sectionTitle("SESSION ENVIRONMENT"))
         val card = sectionCard()
         val rows = listOf(
             "Route" to profile.routeLabel,
-            "Proxy Auth" to if (profile.hasProxyAuth) "Credentials configured" else "None",
+            "Proxy Auth" to if (profile.hasProxyAuth) "Configured" else "None",
             "Active View" to if (state.desktopView) "Desktop (980px)" else "Mobile (Responsive)",
-            "User-Agent" to if (state.forceMobileUa) "Android Mobile UA override" else profile.userAgent,
+            "User-Agent" to if (state.forceMobileUa) "Android Mobile UA" else profile.userAgent,
             "Language" to "${profile.language} (${profile.languagesMode})",
             "Timezone" to profile.tzLabel,
             "Geolocation" to if (state.geoEnabled) profile.geoLabel else "Blocked",
             "WebRTC" to state.webrtcMode,
             "Screen / DPR" to "${profile.screenLabel} @ ${profile.pixelRatio}x",
-            "CPU / RAM" to "${profile.cpuCores} cores • ${profile.deviceMemory} GB",
+            "Hardware" to "${profile.cpuCores} cores • ${profile.deviceMemory} GB",
             "Notes" to profile.notes.ifBlank { "—" },
             "Profile ID" to profile.id,
         )
         rows.forEachIndexed { idx, (label, value) ->
-            if (idx > 0) card.addView(UiKit.dividerView(context, 2))
+            if (idx > 0) card.addView(UiKit.insetDividerView(context, 14))
             val r = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(2), dp(8), dp(2), dp(8))
+                setPadding(dp(14), dp(10), dp(14), dp(10))
             }
-            r.addView(UiKit.text(context, label, 10.5f, UiKit.muted, bold = true))
-            r.addView(UiKit.text(context, value, 12.5f, UiKit.ink).apply {
+            r.addView(UiKit.text(context, label, 11f, UiKit.muted, medium = true))
+            r.addView(UiKit.text(context, value, 13.5f, UiKit.ink).apply {
                 setTextIsSelectable(true)
                 setPadding(0, dp(2), 0, 0)
             })
@@ -810,15 +792,14 @@ class BrowserSidebar(
     }
 
     private fun sectionTitle(label: String): TextView =
-        UiKit.text(context, label, 13.5f, UiKit.ink, bold = true).apply {
-            setPadding(dp(4), dp(8), 0, dp(8))
+        UiKit.text(context, label, 12f, UiKit.muted, medium = true).apply {
+            letterSpacing = 0.04f
+            setPadding(dp(12), dp(10), 0, dp(6))
         }
 
     private fun sectionCard(): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        background = UiKit.glassCard(context, 18)
-        elevation = dp(2).toFloat()
-        setPadding(dp(12), dp(6), dp(12), dp(6))
+        background = UiKit.groupedCard(context, 14)
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(10)
         }
@@ -826,8 +807,7 @@ class BrowserSidebar(
 
     private fun switchRow(
         icon: UiKit.IconKind,
-        fg: Int,
-        bg: Int,
+        iconBg: Int,
         title: String,
         subtitleFor: (Boolean) -> String,
         checked: Boolean,
@@ -836,19 +816,19 @@ class BrowserSidebar(
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(10), dp(2), dp(10))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
         }
-        row.addView(UiKit.pastelBadgeIcon(context, icon, fg, bg, 36, 17, true))
-        val subTv = UiKit.text(context, subtitleFor(checked), 11f, UiKit.muted).apply {
+        row.addView(UiKit.iosSettingsIcon(context, icon, iconBg, 30, 15))
+        val subTv = UiKit.text(context, subtitleFor(checked), 11.5f, UiKit.muted).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setPadding(0, dp(2), 0, 0)
         }
         row.addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), 0, dp(8), 0)
+            setPadding(dp(12), 0, dp(8), 0)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            addView(UiKit.text(context, title, 13.5f, UiKit.ink, bold = true))
+            addView(UiKit.text(context, title, 14f, UiKit.ink, medium = true))
             addView(subTv)
         })
         val toggle = UiKit.AnimatedSwitch(context, checked) { next ->
@@ -861,20 +841,19 @@ class BrowserSidebar(
 
     private fun actionRow(
         icon: UiKit.IconKind,
-        fg: Int,
-        bg: Int,
+        iconBg: Int,
         title: String,
         onClick: () -> Unit,
     ): LinearLayout {
         return LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(10), dp(2), dp(10))
+            setPadding(dp(14), dp(11), dp(14), dp(11))
             UiKit.attachPressScale(this)
             setOnClickListener { onClick() }
-            addView(UiKit.pastelBadgeIcon(context, icon, fg, bg, 34, 16, true))
-            addView(UiKit.text(context, title, 13f, UiKit.ink, medium = true).apply {
-                setPadding(dp(10), 0, dp(8), 0)
+            addView(UiKit.iosSettingsIcon(context, icon, iconBg, 30, 15))
+            addView(UiKit.text(context, title, 14.5f, UiKit.ink, medium = true).apply {
+                setPadding(dp(12), 0, dp(8), 0)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
             addView(ImageView(context).apply {

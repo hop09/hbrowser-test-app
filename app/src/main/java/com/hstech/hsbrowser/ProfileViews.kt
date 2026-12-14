@@ -3,6 +3,7 @@ package com.hstech.hsbrowser
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.text.TextUtils
 import android.view.Gravity
@@ -20,8 +21,8 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 
 /**
- * Reusable card adapters, Profile Details categorized cards, and bottom-sheet modals
- * aligned with the reference layout in HS Browser's emerald theme.
+ * Apple HIG-inspired profile list adapter, iOS Settings-style Details inspector,
+ * and clean sheet modals for HS Browser.
  */
 private fun dp(context: Context, value: Int): Int = UiKit.dp(context, value)
 
@@ -49,9 +50,9 @@ class ProfileAdapter(
         val ctx = parent.context
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiKit.glassCard(ctx, 20)
-            elevation = dp(ctx, 2).toFloat()
-            setPadding(dp(ctx, 14), dp(ctx, 14), dp(ctx, 14), dp(ctx, 14))
+            background = UiKit.groupedCard(ctx, 16)
+            elevation = UiKit.dpf(ctx, 1f)
+            setPadding(dp(ctx, 14), dp(ctx, 14), dp(ctx, 14), dp(ctx, 13))
             layoutParams = RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -71,39 +72,37 @@ class ProfileAdapter(
     inner class Holder(private val card: LinearLayout) : RecyclerView.ViewHolder(card) {
         private val ctx = card.context
         private val iconWrap = FrameLayout(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(ctx, 44), dp(ctx, 44))
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 42), dp(ctx, 42))
         }
         private val iconView = ImageView(ctx).apply {
-            layoutParams = FrameLayout.LayoutParams(dp(ctx, 20), dp(ctx, 20), Gravity.CENTER)
+            layoutParams = FrameLayout.LayoutParams(dp(ctx, 19), dp(ctx, 19), Gravity.CENTER)
         }
-        private val titleText = UiKit.text(ctx, "", 15.5f, UiKit.ink, bold = true).apply {
+        private val titleText = UiKit.text(ctx, "", 16f, UiKit.ink, bold = true).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        private val sharedBadge = UiKit.badge(ctx, "", UiKit.violet, UiKit.violetTint, 9).apply {
+        private val sharedBadge = UiKit.badge(ctx, "", UiKit.violet, UiKit.violetTint, 100).apply {
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { leftMargin = dp(ctx, 6) }
         }
-        private val subMetaText = UiKit.text(ctx, "", 12f, UiKit.muted).apply {
+        private val subMetaText = UiKit.text(ctx, "", 12.5f, UiKit.muted).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setPadding(0, dp(ctx, 3), 0, 0)
         }
-        private val timeText = UiKit.text(ctx, "", 11f, UiKit.subtleText, medium = true).apply {
-            maxLines = 1
-        }
         private val launchBtn = Button(ctx).apply {
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            background = UiKit.emeraldPill(ctx, 14)
+            textSize = 13f
+            setTextColor(UiKit.emerald)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            background = UiKit.rounded(ctx, UiKit.emeraldTint, Color.TRANSPARENT, 100, 0)
             isAllCaps = false
             stateListAnimator = null
-            setPadding(dp(ctx, 12), 0, dp(ctx, 12), 0)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(ctx, 34)).apply {
+            setPadding(dp(ctx, 16), 0, dp(ctx, 16), 0)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(ctx, 32)).apply {
                 leftMargin = dp(ctx, 8)
             }
             UiKit.attachPressScale(this)
@@ -112,9 +111,9 @@ class ProfileAdapter(
             ctx,
             UiKit.IconKind.MORE,
             iconColor = UiKit.muted,
-            bgColor = UiKit.cardAlt,
-            strokeColor = UiKit.border,
-            sizeDp = 34,
+            bgColor = UiKit.fieldFill,
+            strokeColor = Color.TRANSPARENT,
+            sizeDp = 32,
             iconDp = 16,
         ) {}
         private val chipsRow = LinearLayout(ctx).apply {
@@ -126,7 +125,7 @@ class ProfileAdapter(
             isHorizontalScrollBarEnabled = false
             addView(chipsRow)
         }
-        private val noteBanner = UiKit.text(ctx, "", 11.5f, UiKit.inkSoft).apply {
+        private val noteBanner = UiKit.text(ctx, "", 12f, UiKit.inkSoft).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setPadding(dp(ctx, 10), dp(ctx, 6), dp(ctx, 10), dp(ctx, 6))
@@ -145,20 +144,12 @@ class ProfileAdapter(
                 addView(titleText)
                 addView(sharedBadge)
             }
-            val metaLine = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(subMetaText.apply {
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                })
-                addView(timeText)
-            }
             val middle = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(ctx, 12), 0, dp(ctx, 6), 0)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 addView(titleLine)
-                addView(metaLine)
+                addView(subMetaText)
             }
             val topRow = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -178,25 +169,24 @@ class ProfileAdapter(
 
         fun bind(profile: Profile) {
             val (osKind, fg, bg) = UiKit.osPalette(profile.osName)
-            iconWrap.background = UiKit.rounded(ctx, bg, Color.TRANSPARENT, 22, 0)
+            iconWrap.background = UiKit.rounded(ctx, bg, Color.TRANSPARENT, 12, 0)
             iconView.setImageDrawable(UiKit.vectorIcon(ctx, osKind, fg, 20))
 
             titleText.text = profile.name
-            subMetaText.text = "${profile.osName} • ${profile.browserName} • ${profile.screenLabel}"
-            timeText.text = profile.timeLabel
+            subMetaText.text = "${profile.osName} • ${profile.browserName} • ${profile.timeLabel}"
 
             when {
                 profile.isSharedByOther -> {
                     sharedBadge.visibility = View.VISIBLE
-                    sharedBadge.text = if (profile.isReadOnly) "From ${profile.sharedBy} • Read" else "From ${profile.sharedBy}"
+                    sharedBadge.text = if (profile.isReadOnly) "Shared • Read" else "From ${profile.sharedBy}"
                     sharedBadge.setTextColor(UiKit.violet)
-                    sharedBadge.background = UiKit.rounded(ctx, UiKit.violetTint, Color.TRANSPARENT, 9, 0)
+                    sharedBadge.background = UiKit.rounded(ctx, UiKit.violetTint, Color.TRANSPARENT, 100, 0)
                 }
                 profile.isSharedWithOthers -> {
                     sharedBadge.visibility = View.VISIBLE
                     sharedBadge.text = "Shared (${profile.sharedWith.size})"
                     sharedBadge.setTextColor(UiKit.sky)
-                    sharedBadge.background = UiKit.rounded(ctx, UiKit.skyTint, Color.TRANSPARENT, 9, 0)
+                    sharedBadge.background = UiKit.rounded(ctx, UiKit.skyTint, Color.TRANSPARENT, 100, 0)
                 }
                 else -> sharedBadge.visibility = View.GONE
             }
@@ -214,29 +204,29 @@ class ProfileAdapter(
             card.setOnClickListener { onSelect(profile) }
 
             chipsRow.removeAllViews()
-            val routeFg = if (profile.isProxied) UiKit.emerald else UiKit.slate
-            val routeBg = if (profile.isProxied) UiKit.emeraldTint else UiKit.slateTint
+            val routeFg = if (profile.isProxied) UiKit.emerald else UiKit.inkSoft
+            val routeBg = if (profile.isProxied) UiKit.emeraldTint else UiKit.fieldFill
             val routeChipText = if (profile.hasProxyAuth) "🔒 ${profile.routeLabel}" else profile.routeLabel
             addChip(routeChipText, routeFg, routeBg)
-            addChip(profile.tzLabel, UiKit.sky, UiKit.skyTint)
-            addChip("RTC: ${profile.rtcLabel}", UiKit.amber, UiKit.amberTint)
+            addChip(profile.tzLabel, UiKit.inkSoft, UiKit.fieldFill)
+            addChip("RTC ${profile.rtcLabel}", UiKit.inkSoft, UiKit.fieldFill)
             for (tag in profile.tags.take(3)) {
-                addChip("#$tag", UiKit.inkSoft, UiKit.cardAlt)
+                addChip("#$tag", UiKit.sky, UiKit.skyTint)
             }
 
             if (profile.notes.isNotBlank()) {
-                val (noteBg, noteText, noteStroke) = UiKit.noteColors(profile.noteColor)
+                val (noteBg, noteText, _) = UiKit.noteColors(profile.noteColor)
                 noteBanner.visibility = View.VISIBLE
                 noteBanner.text = profile.notes
                 noteBanner.setTextColor(noteText)
-                noteBanner.background = UiKit.rounded(ctx, noteBg, noteStroke, 10, 1)
+                noteBanner.background = UiKit.rounded(ctx, noteBg, Color.TRANSPARENT, 10, 0)
             } else {
                 noteBanner.visibility = View.GONE
             }
         }
 
         private fun addChip(label: String, fg: Int, bg: Int) {
-            chipsRow.addView(UiKit.badge(ctx, label, fg, bg, 10).apply {
+            chipsRow.addView(UiKit.badge(ctx, label, fg, bg, 100).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -258,78 +248,89 @@ object ProfileSheets {
     ): LinearLayout {
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 16), dp(context, 4), dp(context, 16), dp(context, 24))
+            setPadding(dp(context, 16), dp(context, 6), dp(context, 16), dp(context, 28))
         }
 
-        // Top Budget-style Readiness & Action Summary Card (matches Reference Screen 3 top card)
         val (activeCount, totalCount) = profile.readinessScore()
+        val (osKind, osFg, osBg) = UiKit.osPalette(profile.osName)
+
+        // Header Card (clean Apple Profile card)
         val summaryCard = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiKit.glassCard(context, 22)
-            elevation = dp(context, 3).toFloat()
-            setPadding(dp(context, 18), dp(context, 18), dp(context, 18), dp(context, 18))
+            background = UiKit.groupedCard(context, 16)
+            elevation = UiKit.dpf(context, 1f)
+            setPadding(dp(context, 16), dp(context, 16), dp(context, 16), dp(context, 16))
         }
 
-        val topMeta = LinearLayout(context).apply {
+        val headRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        topMeta.addView(UiKit.text(context, "Profile Readiness", 12.5f, UiKit.muted, medium = true).apply {
+        headRow.addView(UiKit.pastelBadgeIcon(context, osKind, osFg, osBg, 46, 22, circle = false))
+        headRow.addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(context, 12), 0, dp(context, 8), 0)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            addView(UiKit.text(context, profile.name, 20f, UiKit.ink, bold = true).apply {
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            addView(
+                UiKit.text(
+                    context,
+                    "${profile.routeLabel} • ${profile.osName} • ${profile.timeLabel}",
+                    12.5f,
+                    UiKit.muted,
+                ).apply {
+                    setPadding(0, dp(context, 3), 0, 0)
+                },
+            )
         })
         val permLabel = when {
             profile.isReadOnly -> "Read Only"
             profile.isSharedByOther -> "Read & Write"
             else -> "Owner"
         }
-        topMeta.addView(UiKit.badge(
-            context,
-            permLabel,
-            if (profile.isReadOnly) UiKit.violet else UiKit.emerald,
-            if (profile.isReadOnly) UiKit.violetTint else UiKit.emeraldTint,
-        ))
-        summaryCard.addView(topMeta)
+        headRow.addView(
+            UiKit.badge(
+                context,
+                permLabel,
+                if (profile.isReadOnly) UiKit.violet else UiKit.emerald,
+                if (profile.isReadOnly) UiKit.violetTint else UiKit.emeraldTint,
+            ),
+        )
+        summaryCard.addView(headRow)
 
-        val heroRow = LinearLayout(context).apply {
+        val readinessRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(context, 10), 0, dp(context, 12))
+            setPadding(0, dp(context, 14), 0, dp(context, 6))
         }
-        heroRow.addView(UiKit.text(context, profile.name, 22f, UiKit.ink, bold = true).apply {
-            maxLines = 2
+        readinessRow.addView(UiKit.text(context, "Protection Modules", 12.5f, UiKit.muted, medium = true).apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
-        heroRow.addView(UiKit.text(context, "$activeCount / $totalCount active", 14f, UiKit.emerald, bold = true))
-        summaryCard.addView(heroRow)
+        readinessRow.addView(UiKit.text(context, "$activeCount of $totalCount active", 12.5f, UiKit.emerald, bold = true))
+        summaryCard.addView(readinessRow)
 
-        val progressBar = UiKit.AnimatedProgressBar(context, heightDp = 9)
+        val progressBar = UiKit.AnimatedProgressBar(context, heightDp = 5)
         summaryCard.addView(progressBar)
         progressBar.setProgress(activeCount.toFloat() / totalCount.toFloat(), animate = true)
-
-        summaryCard.addView(
-            UiKit.text(
-                context,
-                "${profile.routeLabel}  •  ${profile.osName}  •  ${profile.timeLabel}",
-                12f,
-                UiKit.muted,
-            ).apply { setPadding(0, dp(context, 10), 0, 0) },
-        )
 
         if (profile.usesUnsupportedSocksAuth) {
             summaryCard.addView(
                 UiKit.text(
                     context,
-                    "Warning: Authenticated ${profile.proxyType.uppercase()} proxy is not supported on mobile yet; HTTP/HTTPS auth or open proxies are recommended.",
-                    11.5f,
+                    "Note: Authenticated ${profile.proxyType.uppercase()} proxy is not supported on mobile yet; HTTP/HTTPS auth or open proxies are recommended.",
+                    12f,
                     UiKit.amber,
                     medium = true,
                 ).apply {
-                    background = UiKit.rounded(context, UiKit.amberTint, Color.TRANSPARENT, 12, 0)
-                    setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
+                    background = UiKit.rounded(context, UiKit.amberTint, Color.TRANSPARENT, 10, 0)
+                    setPadding(dp(context, 12), dp(context, 9), dp(context, 12), dp(context, 9))
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply { topMargin = dp(context, 10) }
+                    ).apply { topMargin = dp(context, 12) }
                 },
             )
         }
@@ -339,17 +340,18 @@ object ProfileSheets {
             setPadding(0, dp(context, 14), 0, 0)
         }
         val launchBtn = UiKit.primaryButton(context, "Launch Profile").apply {
+            minHeight = dp(context, 44)
             layoutParams = LinearLayout.LayoutParams(0, dp(context, 44), 1.4f)
             setOnClickListener { onLaunch(profile) }
         }
         actionRow.addView(launchBtn)
         if (!profile.isReadOnly) {
             val shareBtn = UiKit.softButton(context, "Share", UiKit.emerald, UiKit.emeraldTint).apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(context, 44), 0.9f).apply { leftMargin = dp(context, 8) }
+                layoutParams = LinearLayout.LayoutParams(0, dp(context, 44), 0.85f).apply { leftMargin = dp(context, 8) }
                 setOnClickListener { onShare(profile) }
             }
             val delBtn = UiKit.softButton(context, "Delete", UiKit.rose, UiKit.roseTint).apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(context, 44), 0.9f).apply { leftMargin = dp(context, 8) }
+                layoutParams = LinearLayout.LayoutParams(0, dp(context, 44), 0.85f).apply { leftMargin = dp(context, 8) }
                 setOnClickListener { onDelete(profile) }
             }
             actionRow.addView(shareBtn)
@@ -358,30 +360,27 @@ object ProfileSheets {
         summaryCard.addView(actionRow)
         root.addView(summaryCard)
 
-        // Categories Header (matches Reference Screen 3)
+        // iOS Settings-style Uppercase Grouped Section Header
         root.addView(
-            UiKit.text(context, "Profile Configuration", 16f, UiKit.ink, bold = true).apply {
-                setPadding(dp(context, 4), dp(context, 18), 0, dp(context, 10))
+            UiKit.text(context, "CONFIGURATION", 12f, UiKit.muted, medium = true).apply {
+                letterSpacing = 0.04f
+                setPadding(dp(context, 14), dp(context, 20), 0, dp(context, 8))
             },
         )
 
         val categoriesCard = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiKit.glassCard(context, 22)
-            elevation = dp(context, 2).toFloat()
-            setPadding(dp(context, 14), dp(context, 8), dp(context, 14), dp(context, 8))
+            background = UiKit.groupedCard(context, 16)
+            elevation = UiKit.dpf(context, 1f)
         }
 
-        val (osKind, osFg, osBg) = UiKit.osPalette(profile.osName)
         val sections = listOf(
             CategorySection(
                 title = "Identity & Notes",
                 summary = if (profile.tags.isEmpty()) profile.startUrl else "${profile.tags.joinToString(", ")} • ${profile.startUrl}",
-                badge = if (profile.tags.isEmpty()) "No tags" else "${profile.tags.size} tags",
+                badge = if (profile.tags.isEmpty()) "None" else "${profile.tags.size}",
                 icon = UiKit.IconKind.PROFILES,
-                fg = UiKit.emerald,
-                bg = UiKit.emeraldTint,
-                barFraction = if (profile.startUrl.isNotBlank()) 1f else 0.5f,
+                iconBg = UiKit.emerald,
                 rows = listOf(
                     "Start URL" to profile.startUrl,
                     "Tags" to profile.tags.joinToString(", ").ifBlank { "None" },
@@ -396,14 +395,12 @@ object ProfileSheets {
                 summary = profile.routeLabel,
                 badge = if (profile.isProxied) (if (profile.hasProxyAuth) "Auth" else "Open") else "Direct",
                 icon = UiKit.IconKind.GLOBE,
-                fg = UiKit.amber,
-                bg = UiKit.amberTint,
-                barFraction = if (profile.isProxied) 1f else 0.35f,
+                iconBg = UiKit.amber,
                 rows = listOf(
                     "Enabled" to if (profile.isProxied) "Yes" else "No (Direct)",
                     "Protocol" to profile.proxyType.uppercase(),
                     "Endpoint" to if (profile.isProxied) "${profile.proxyHost}:${profile.proxyPort}" else "—",
-                    "Authentication" to if (profile.hasProxyAuth) "Username & password set" else "None",
+                    "Authentication" to if (profile.hasProxyAuth) "Credentials set" else "None",
                 ),
             ),
             CategorySection(
@@ -411,9 +408,7 @@ object ProfileSheets {
                 summary = "${profile.osName} • ${profile.browserName} • ${profile.screenLabel}",
                 badge = profile.screenLabel,
                 icon = osKind,
-                fg = osFg,
-                bg = osBg,
-                barFraction = 0.85f,
+                iconBg = UiKit.sky,
                 rows = listOf(
                     "OS / Platform" to "${profile.osName} (${profile.platform.ifBlank { "Auto" }})",
                     "Browser" to profile.browserName,
@@ -425,11 +420,9 @@ object ProfileSheets {
             CategorySection(
                 title = "Region & Auto-IP",
                 summary = "${profile.language} • ${profile.tzLabel}",
-                badge = if (profile.timezoneMode == "auto" || profile.languagesMode == "auto" || profile.geolocationMode == "auto") "Auto IP" else "Manual",
+                badge = if (profile.timezoneMode == "auto" || profile.languagesMode == "auto" || profile.geolocationMode == "auto") "Auto" else "Manual",
                 icon = UiKit.IconKind.CLOCK,
-                fg = UiKit.violet,
-                bg = UiKit.violetTint,
-                barFraction = 0.9f,
+                iconBg = UiKit.violet,
                 rows = listOf(
                     "Language (${profile.languagesMode})" to profile.languages.joinToString(", "),
                     "Timezone (${profile.timezoneMode})" to profile.tzLabel,
@@ -439,12 +432,10 @@ object ProfileSheets {
             ),
             CategorySection(
                 title = "Privacy & Hardware",
-                summary = "RTC: ${profile.rtcLabel} • ${profile.cpuCores}c / ${profile.deviceMemory}GB",
+                summary = "RTC: ${profile.rtcLabel} • ${profile.cpuCores}C / ${profile.deviceMemory}GB",
                 badge = "${profile.cpuCores}C/${profile.deviceMemory}G",
                 icon = UiKit.IconKind.SHIELD,
-                fg = UiKit.rose,
-                bg = UiKit.roseTint,
-                barFraction = if (profile.canvasNoise && profile.audioNoise) 1f else 0.6f,
+                iconBg = UiKit.rose,
                 rows = listOf(
                     "WebRTC" to "${profile.rtcLabel} (${profile.effectiveWebRtc})",
                     "Canvas" to "${profile.canvasMode} (enabled=${profile.canvasEnabled})",
@@ -458,12 +449,11 @@ object ProfileSheets {
         )
 
         sections.forEachIndexed { idx, section ->
-            if (idx > 0) categoriesCard.addView(UiKit.dividerView(context, 4))
+            if (idx > 0) categoriesCard.addView(UiKit.insetDividerView(context, 58))
             categoriesCard.addView(buildExpandableCategoryRow(context, section, initiallyOpen = idx == 1))
         }
 
-        // Sharing & Storage Section with interactive Revoke Share buttons
-        categoriesCard.addView(UiKit.dividerView(context, 4))
+        categoriesCard.addView(UiKit.insetDividerView(context, 58))
         categoriesCard.addView(buildSharingAndStorageSection(context, profile, onShare, onRevokeShare))
 
         root.addView(categoriesCard)
@@ -475,63 +465,65 @@ object ProfileSheets {
         val summary: String,
         val badge: String,
         val icon: UiKit.IconKind,
-        val fg: Int,
-        val bg: Int,
-        val barFraction: Float,
+        val iconBg: Int,
         val rows: List<Pair<String, String>>,
     )
 
     private fun buildExpandableCategoryRow(context: Context, section: CategorySection, initiallyOpen: Boolean = false): LinearLayout {
         val wrapper = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 2), dp(context, 10), dp(context, 2), dp(context, 10))
         }
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
         }
-        header.addView(UiKit.pastelBadgeIcon(context, section.icon, section.fg, section.bg, boxDp = 42, iconDp = 19, circle = true))
+        header.addView(UiKit.iosSettingsIcon(context, section.icon, section.iconBg, 30, 16))
 
         val mid = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 12), 0, dp(context, 8), 0)
+            setPadding(dp(context, 14), 0, dp(context, 8), 0)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            addView(UiKit.text(context, section.title, 15f, UiKit.ink, medium = true))
+            addView(UiKit.text(context, section.summary, 12f, UiKit.muted).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(0, dp(context, 2), 0, 0)
+            })
         }
-        val titleLine = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        titleLine.addView(UiKit.text(context, section.title, 14.5f, UiKit.ink, bold = true).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        titleLine.addView(UiKit.badge(context, section.badge, section.fg, section.bg, 9))
-        mid.addView(titleLine)
-        mid.addView(UiKit.text(context, section.summary, 11.5f, UiKit.muted).apply {
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(context, 3), 0, dp(context, 6))
-        })
-        val bar = UiKit.AnimatedProgressBar(context, barColor = section.fg, heightDp = 5)
-        mid.addView(bar)
-        bar.setProgress(section.barFraction, animate = false)
         header.addView(mid)
+        header.addView(UiKit.text(context, section.badge, 13.5f, UiKit.muted).apply {
+            setPadding(0, 0, dp(context, 6), 0)
+        })
+        header.addView(ImageView(context).apply {
+            setImageDrawable(UiKit.vectorIcon(context, UiKit.IconKind.CHEVRON_RIGHT, UiKit.subtleText, 15))
+        })
 
         val detailsBox = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             visibility = if (initiallyOpen) View.VISIBLE else View.GONE
-            background = UiKit.rounded(context, UiKit.cardAlt, UiKit.border, 14, 1)
+            background = UiKit.rounded(context, UiKit.bgCanvas, Color.TRANSPARENT, 12, 0)
             setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(context, 10)
+                setMargins(dp(context, 14), 0, dp(context, 14), dp(context, 12))
             }
         }
         section.rows.forEachIndexed { rIdx, (k, v) ->
+            if (rIdx > 0) {
+                detailsBox.addView(
+                    UiKit.dividerView(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                            topMargin = dp(context, 7)
+                            bottomMargin = dp(context, 7)
+                        }
+                    },
+                )
+            }
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                if (rIdx > 0) setPadding(0, dp(context, 6), 0, 0)
             }
-            row.addView(UiKit.text(context, k, 10.5f, UiKit.muted, bold = true))
-            row.addView(UiKit.text(context, v, 12.5f, UiKit.ink).apply {
+            row.addView(UiKit.text(context, k, 11f, UiKit.muted, medium = true))
+            row.addView(UiKit.text(context, v, 13.5f, UiKit.ink).apply {
                 setTextIsSelectable(true)
                 setPadding(0, dp(context, 2), 0, 0)
             })
@@ -540,7 +532,7 @@ object ProfileSheets {
 
         header.setOnClickListener {
             detailsBox.visibility = if (detailsBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-            if (detailsBox.visibility == View.VISIBLE) UiKit.animateIn(detailsBox, 0, 6)
+            if (detailsBox.visibility == View.VISIBLE) UiKit.animateIn(detailsBox, 0, 4)
         }
         wrapper.addView(header)
         wrapper.addView(detailsBox)
@@ -555,28 +547,28 @@ object ProfileSheets {
     ): LinearLayout {
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 2), dp(context, 10), dp(context, 2), dp(context, 10))
+            setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
         }
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(UiKit.pastelBadgeIcon(context, UiKit.IconKind.SHARE, UiKit.slate, UiKit.slateTint, 42, 18, true))
+        header.addView(UiKit.iosSettingsIcon(context, UiKit.IconKind.SHARE, Color.rgb(99, 102, 241), 30, 16))
         header.addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 12), 0, 0, 0)
+            setPadding(dp(context, 14), 0, 0, 0)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            addView(UiKit.text(context, "Sharing & Storage", 14.5f, UiKit.ink, bold = true))
+            addView(UiKit.text(context, "Sharing & Storage", 15f, UiKit.ink, medium = true))
             val shareDesc = when {
                 profile.isSharedByOther -> "Shared by ${profile.sharedBy} (${profile.permission})"
                 profile.isSharedWithOthers -> "Shared with ${profile.sharedWith.size} user(s)"
-                else -> "Private profile • DevTools=${profile.allowDevTools}"
+                else -> "Private profile • DevTools ${if (profile.allowDevTools) "On" else "Off"}"
             }
-            addView(UiKit.text(context, shareDesc, 11.5f, UiKit.muted).apply { setPadding(0, dp(context, 2), 0, 0) })
+            addView(UiKit.text(context, shareDesc, 12f, UiKit.muted).apply { setPadding(0, dp(context, 2), 0, 0) })
         })
         if (!profile.isReadOnly) {
             header.addView(UiKit.softButton(context, "+ Share", UiKit.emerald, UiKit.emeraldTint).apply {
-                minHeight = dp(context, 34)
+                minHeight = dp(context, 32)
                 setPadding(dp(context, 12), 0, dp(context, 12), 0)
                 setOnClickListener { onShare(profile) }
             })
@@ -586,7 +578,7 @@ object ProfileSheets {
         if (profile.sharedWith.isNotEmpty()) {
             val listBox = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                background = UiKit.rounded(context, UiKit.cardAlt, UiKit.border, 14, 1)
+                background = UiKit.rounded(context, UiKit.bgCanvas, Color.TRANSPARENT, 12, 0)
                 setPadding(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     topMargin = dp(context, 10)
@@ -598,11 +590,11 @@ object ProfileSheets {
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(0, dp(context, 4), 0, dp(context, 4))
                 }
-                row.addView(UiKit.text(context, "${entry.username} (${entry.permission})", 12.5f, UiKit.ink, medium = true).apply {
+                row.addView(UiKit.text(context, "${entry.username} (${entry.permission})", 13f, UiKit.ink, medium = true).apply {
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
                 if (!profile.isReadOnly) {
-                    row.addView(UiKit.badge(context, "Revoke", UiKit.rose, UiKit.roseTint, 10).apply {
+                    row.addView(UiKit.badge(context, "Revoke", UiKit.rose, UiKit.roseTint, 100).apply {
                         setOnClickListener { onRevokeShare(profile, entry.username) }
                     })
                 }
@@ -614,10 +606,10 @@ object ProfileSheets {
         box.addView(
             UiKit.text(
                 context,
-                "Storage: Passwords=${profile.savePasswords} • Tabs=${profile.saveTabs} • History=${profile.saveHistory} • DevTools=${profile.allowDevTools}",
+                "Storage: Passwords ${if (profile.savePasswords) "On" else "Off"} • Tabs ${if (profile.saveTabs) "On" else "Off"} • History ${if (profile.saveHistory) "On" else "Off"}",
                 11.5f,
                 UiKit.muted,
-            ).apply { setPadding(dp(context, 4), dp(context, 8), 0, 0) },
+            ).apply { setPadding(dp(context, 44), dp(context, 8), 0, 0) },
         )
         return box
     }
@@ -631,37 +623,51 @@ object ProfileSheets {
         onDelete: () -> Unit,
     ) {
         val (dialog, container) = createBottomSheet(context, profile.name, profile.routeLabel)
-        fun addRow(label: String, icon: UiKit.IconKind, fg: Int, bg: Int, action: () -> Unit) {
+        val group = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = UiKit.groupedCard(context, 14)
+        }
+
+        fun addRow(label: String, icon: UiKit.IconKind, iconBg: Int, isDestructive: Boolean = false, action: () -> Unit) {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(context, 6), dp(context, 10), dp(context, 6), dp(context, 10))
+                setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
                 setOnClickListener {
                     dialog.dismiss()
                     action()
                 }
             }
-            row.addView(UiKit.pastelBadgeIcon(context, icon, fg, bg, 38, 18, true))
-            row.addView(UiKit.text(context, label, 14.5f, if (fg == UiKit.rose) UiKit.rose else UiKit.ink, medium = true).apply {
-                setPadding(dp(context, 12), 0, 0, 0)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            })
+            row.addView(UiKit.iosSettingsIcon(context, icon, iconBg, 30, 16))
+            row.addView(
+                UiKit.text(
+                    context,
+                    label,
+                    15.5f,
+                    if (isDestructive) UiKit.rose else UiKit.ink,
+                    medium = true,
+                ).apply {
+                    setPadding(dp(context, 12), 0, 0, 0)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                },
+            )
             row.addView(ImageView(context).apply {
-                setImageDrawable(UiKit.vectorIcon(context, UiKit.IconKind.CHEVRON_RIGHT, UiKit.subtleText, 16))
+                setImageDrawable(UiKit.vectorIcon(context, UiKit.IconKind.CHEVRON_RIGHT, UiKit.subtleText, 15))
             })
             UiKit.attachPressScale(row)
-            container.addView(row)
+            group.addView(row)
         }
 
-        addRow("Launch on this phone", UiKit.IconKind.LAUNCH, UiKit.emerald, UiKit.emeraldTint, onLaunch)
-        container.addView(UiKit.dividerView(context))
-        addRow("Inspect full profile details", UiKit.IconKind.DETAILS, UiKit.sky, UiKit.skyTint, onDetails)
+        addRow("Launch on This Phone", UiKit.IconKind.LAUNCH, UiKit.emerald, action = onLaunch)
+        group.addView(UiKit.insetDividerView(context, 56))
+        addRow("Inspect Profile Details", UiKit.IconKind.DETAILS, UiKit.sky, action = onDetails)
         if (!profile.isReadOnly) {
-            container.addView(UiKit.dividerView(context))
-            addRow("Share / Manage access", UiKit.IconKind.SHARE, UiKit.violet, UiKit.violetTint, onShare)
-            container.addView(UiKit.dividerView(context))
-            addRow("Delete profile from cloud", UiKit.IconKind.DELETE, UiKit.rose, UiKit.roseTint, onDelete)
+            group.addView(UiKit.insetDividerView(context, 56))
+            addRow("Share / Manage Access", UiKit.IconKind.SHARE, UiKit.violet, action = onShare)
+            group.addView(UiKit.insetDividerView(context, 56))
+            addRow("Delete Profile", UiKit.IconKind.DELETE, UiKit.rose, isDestructive = true, action = onDelete)
         }
+        container.addView(group)
         dialog.show()
     }
 
@@ -671,45 +677,61 @@ object ProfileSheets {
         onShareSubmit: (username: String, permission: String, onDone: (String?) -> Unit) -> Unit,
         onRevoke: (username: String, onDone: (String?) -> Unit) -> Unit,
     ) {
-        val (dialog, container) = createBottomSheet(context, "Share ${profile.name}", "Grant read or write access to another HS Browser user")
-        val input = UiKit.input(context, "Username or email")
-        container.addView(input)
+        val (dialog, container) = createBottomSheet(context, "Share ${profile.name}", "Grant read or write access to another user")
+        val inputCard = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = UiKit.groupedCard(context, 14)
+            setPadding(dp(context, 14), dp(context, 2), dp(context, 14), dp(context, 2))
+        }
+        val input = EditText(context).apply {
+            hint = "Username or email"
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            setTextColor(UiKit.ink)
+            setHintTextColor(UiKit.subtleText)
+            setSingleLine(true)
+            background = null
+            setPadding(0, dp(context, 12), 0, dp(context, 12))
+        }
+        inputCard.addView(input)
+        container.addView(inputCard)
 
         var selectedPerm = "read"
         val permSwitch = UiKit.AnimatedPillSwitch(context, listOf("Read Only", "Read & Write"), 0) { idx ->
             selectedPerm = if (idx == 1) "write" else "read"
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 44)).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 38)).apply {
                 topMargin = dp(context, 12)
             }
         }
         container.addView(permSwitch)
 
-        val errText = UiKit.text(context, "", 12f, UiKit.rose).apply {
+        val errText = UiKit.text(context, "", 12.5f, UiKit.rose).apply {
             visibility = View.GONE
-            setPadding(0, dp(context, 8), 0, 0)
+            setPadding(dp(context, 4), dp(context, 8), dp(context, 4), 0)
         }
         container.addView(errText)
 
         if (profile.sharedWith.isNotEmpty()) {
-            container.addView(UiKit.text(context, "Shared with", 12f, UiKit.muted, bold = true).apply {
-                setPadding(0, dp(context, 14), 0, dp(context, 6))
-            })
-            val listWrap = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-            for (entry in profile.sharedWith) {
+            container.addView(
+                UiKit.text(context, "SHARED WITH", 12f, UiKit.muted, medium = true).apply {
+                    setPadding(dp(context, 4), dp(context, 14), 0, dp(context, 6))
+                },
+            )
+            val listWrap = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                background = UiKit.groupedCard(context, 14)
+            }
+            profile.sharedWith.forEachIndexed { idx, entry ->
+                if (idx > 0) listWrap.addView(UiKit.insetDividerView(context, 14))
                 val row = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    background = UiKit.rounded(context, UiKit.cardAlt, UiKit.border, 12, 1)
-                    setPadding(dp(context, 12), dp(context, 8), dp(context, 10), dp(context, 8))
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        bottomMargin = dp(context, 6)
-                    }
+                    setPadding(dp(context, 14), dp(context, 10), dp(context, 12), dp(context, 10))
                 }
-                row.addView(UiKit.text(context, "${entry.username} • ${entry.permission}", 13f, UiKit.ink, medium = true).apply {
+                row.addView(UiKit.text(context, "${entry.username} • ${entry.permission}", 14f, UiKit.ink, medium = true).apply {
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
-                val revoke = UiKit.badge(context, "Revoke", UiKit.rose, UiKit.roseTint, 10)
+                val revoke = UiKit.badge(context, "Revoke", UiKit.rose, UiKit.roseTint, 100)
                 revoke.setOnClickListener {
                     revoke.isEnabled = false
                     revoke.text = "..."
@@ -732,7 +754,7 @@ object ProfileSheets {
 
         val submitBtn = UiKit.primaryButton(context, "Share Profile").apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 48)).apply {
-                topMargin = dp(context, 14)
+                topMargin = dp(context, 16)
             }
         }
         submitBtn.setOnClickListener {
@@ -770,7 +792,7 @@ object ProfileSheets {
             "Delete ${profile.name}?",
             "This permanently removes the profile from your HS Browser cloud account.",
         )
-        val errText = UiKit.text(context, "", 12f, UiKit.rose).apply {
+        val errText = UiKit.text(context, "", 12.5f, UiKit.rose).apply {
             visibility = View.GONE
             setPadding(0, dp(context, 8), 0, 0)
         }
@@ -780,12 +802,12 @@ object ProfileSheets {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(context, 14), 0, 0)
         }
-        val cancel = UiKit.softButton(context, "Cancel").apply {
+        val cancel = UiKit.softButton(context, "Cancel", UiKit.ink, UiKit.cardBg).apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(context, 46), 1f)
             setOnClickListener { dialog.dismiss() }
         }
         val confirm = UiKit.softButton(context, "Delete", Color.WHITE, UiKit.rose).apply {
-            background = UiKit.rounded(context, UiKit.rose, Color.TRANSPARENT, 14, 0)
+            background = UiKit.rounded(context, UiKit.rose, Color.TRANSPARENT, 12, 0)
             layoutParams = LinearLayout.LayoutParams(0, dp(context, 46), 1f).apply { leftMargin = dp(context, 10) }
         }
         confirm.setOnClickListener {
@@ -814,37 +836,35 @@ object ProfileSheets {
         activeTag: String?,
         onPick: (String?) -> Unit,
     ) {
-        val (dialog, container) = createBottomSheet(context, "Filter by Tag", "Match PC folder tabs")
+        val (dialog, container) = createBottomSheet(context, "Filter by Tag", "Match your desktop workspace folders")
+        val group = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = UiKit.groupedCard(context, 14)
+        }
+
         fun addTagRow(label: String, countText: String, selected: Boolean, tagValue: String?) {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = UiKit.rounded(
-                    context,
-                    if (selected) UiKit.emeraldTint else UiKit.cardAlt,
-                    if (selected) UiKit.emeraldBorder else UiKit.border,
-                    14,
-                    1,
-                )
                 setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(context, 8)
-                }
                 setOnClickListener {
                     dialog.dismiss()
                     onPick(tagValue)
                 }
             }
-            row.addView(UiKit.text(context, label, 14f, if (selected) UiKit.emeraldDeep else UiKit.ink, bold = selected).apply {
+            row.addView(UiKit.text(context, label, 15f, if (selected) UiKit.emerald else UiKit.ink, bold = selected).apply {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
-            row.addView(UiKit.badge(context, countText, UiKit.emerald, UiKit.emeraldTint))
-            container.addView(row)
+            row.addView(UiKit.badge(context, countText, if (selected) Color.WHITE else UiKit.muted, if (selected) UiKit.emerald else UiKit.fieldFill))
+            group.addView(row)
         }
+
         addTagRow("All Profiles", "${tags.sumOf { it.second }}", activeTag == null, null)
         for ((tag, count) in tags) {
+            group.addView(UiKit.insetDividerView(context, 14))
             addTagRow("#$tag", "$count", activeTag == tag, tag)
         }
+        container.addView(group)
         dialog.show()
     }
 
@@ -854,19 +874,21 @@ object ProfileSheets {
         }
         val sheet = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiKit.rounded(context, UiKit.cardBg, UiKit.border, 24, 1)
-            setPadding(dp(context, 20), dp(context, 14), dp(context, 20), dp(context, 22))
+            background = UiKit.rounded(context, UiKit.bgCanvas, Color.argb(18, 0, 0, 0), 24, 1)
+            setPadding(dp(context, 18), dp(context, 10), dp(context, 18), dp(context, 24))
         }
         sheet.addView(View(context).apply {
-            background = UiKit.rounded(context, UiKit.border, Color.TRANSPARENT, 3, 0)
-            layoutParams = LinearLayout.LayoutParams(dp(context, 42), dp(context, 4)).apply {
+            background = UiKit.rounded(context, UiKit.subtleText, Color.TRANSPARENT, 3, 0)
+            layoutParams = LinearLayout.LayoutParams(dp(context, 36), dp(context, 4)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 bottomMargin = dp(context, 14)
             }
         })
-        sheet.addView(UiKit.text(context, title, 18f, UiKit.ink, bold = true))
-        sheet.addView(UiKit.text(context, subtitle, 12.5f, UiKit.muted).apply {
-            setPadding(0, dp(context, 4), 0, dp(context, 14))
+        sheet.addView(UiKit.text(context, title, 19f, UiKit.ink, bold = true).apply {
+            setPadding(dp(context, 2), 0, 0, 0)
+        })
+        sheet.addView(UiKit.text(context, subtitle, 13f, UiKit.muted).apply {
+            setPadding(dp(context, 2), dp(context, 3), 0, dp(context, 14))
         })
         dialog.setContentView(sheet)
         dialog.window?.apply {
@@ -874,11 +896,11 @@ object ProfileSheets {
             setGravity(Gravity.BOTTOM)
             setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
             attributes = attributes.apply {
-                dimAmount = 0.45f
+                dimAmount = 0.36f
             }
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         }
-        UiKit.animateIn(sheet, 0, 26)
+        UiKit.animateIn(sheet, 0, 22)
         return dialog to sheet
     }
 

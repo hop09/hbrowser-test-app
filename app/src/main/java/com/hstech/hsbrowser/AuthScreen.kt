@@ -1,38 +1,23 @@
 package com.hstech.hsbrowser
 
-import android.animation.ValueAnimator
 import android.content.Context
-import android.content.res.ColorStateList
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.RadialGradient
-import android.graphics.Shader
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
+import android.graphics.Typeface
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
-import android.view.animation.LinearInterpolator
 import android.view.inputmethod.EditorInfo
-import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 
 /**
- * Architectural Obsidian & Signal-Emerald authentication screen for HS Browser.
- * Replaces generic pastel cards with a precision drafting-grid canvas, bundled
- * Space Grotesk / Plus Jakarta Sans / JetBrains Mono typography, and an animated
- * underline tab rail.
+ * Clean Apple-inspired Sign In & Registration screen on an iOS grouped light canvas.
  */
 object AuthScreen {
 
@@ -52,11 +37,10 @@ object AuthScreen {
         var passwordVisible = false
 
         val root = FrameLayout(context).apply {
-            setBackgroundColor(UiKit.obsidian)
+            setBackgroundColor(UiKit.bgCanvas)
         }
-        val backdrop = AuthGridBackdropView(context)
         root.addView(
-            backdrop,
+            UiKit.AmbientBackdropView(context, topBias = true),
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
 
@@ -67,262 +51,210 @@ object AuthScreen {
 
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 24), dp(context, 24), dp(context, 24), dp(context, 28))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(context, 22), dp(context, 36), dp(context, 22), dp(context, 28))
         }
 
-        // 1. Minimal Editorial Masthead
-        val masthead = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val brandLockup = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        brandLockup.addView(
-            View(context).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(UiKit.signalEmerald)
-                }
-                layoutParams = LinearLayout.LayoutParams(dp(context, 8), dp(context, 8)).apply {
-                    rightMargin = dp(context, 10)
-                }
-            },
-        )
-        brandLockup.addView(
-            TextView(context).apply {
-                text = "HS"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-                setTextColor(UiKit.obsidianText)
-                typeface = UiKit.displayFont(context, bold = true)
-                letterSpacing = 0.08f
-                includeFontPadding = false
-            },
-        )
-        brandLockup.addView(
-            TextView(context).apply {
-                text = " // VAULT"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setTextColor(UiKit.obsidianMuted)
-                typeface = UiKit.monoFont(context, bold = false)
-                letterSpacing = 0.12f
-                includeFontPadding = false
-            },
-        )
-        masthead.addView(brandLockup)
-        masthead.addView(
-            TextView(context).apply {
-                text = "V1.0.8"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                setTextColor(UiKit.signalEmerald)
-                typeface = UiKit.monoFont(context, bold = true)
-                letterSpacing = 0.1f
-                includeFontPadding = false
-                background = UiKit.rounded(context, Color.argb(26, 16, 185, 129), Color.argb(90, 16, 185, 129), 4, 1)
-                setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5))
-            },
-        )
-        column.addView(masthead)
-
-        // Subtle spacer pushed proportionally so composition breathes
-        column.addView(UiKit.spacer(context, 38))
-
-        // 2. Oversized Editorial Headline
-        val eyebrow = TextView(context).apply {
-            text = if (registerMode) "NEW WORKSPACE IDENTITY" else "HBROWSER.APP COMPANION"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            setTextColor(UiKit.signalEmerald)
-            typeface = UiKit.monoFont(context, bold = true)
-            letterSpacing = 0.16f
-            includeFontPadding = false
-        }
-        val headline = TextView(context).apply {
-            text = if (registerMode) "Create\nyour vault." else "Isolated\nbrowsing."
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 42f)
-            setTextColor(UiKit.obsidianText)
-            typeface = UiKit.displayFont(context, bold = true)
-            letterSpacing = -0.035f
-            setLineSpacing(0f, 0.94f)
-            includeFontPadding = false
-            setPadding(0, dp(context, 12), 0, 0)
-        }
-        val accentRule = View(context).apply {
-            setBackgroundColor(UiKit.signalEmerald)
-            layoutParams = LinearLayout.LayoutParams(dp(context, 42), dp(context, 3)).apply {
-                topMargin = dp(context, 16)
+        // App Icon Squircle Emblem
+        val appIcon = FrameLayout(context).apply {
+            background = UiKit.emeraldHero(context, 18)
+            elevation = UiKit.dpf(context, 4f)
+            layoutParams = LinearLayout.LayoutParams(dp(context, 68), dp(context, 68)).apply {
+                topMargin = dp(context, 14)
             }
+            addView(
+                UiKit.text(context, "HS", 24f, Color.WHITE, bold = true).apply {
+                    letterSpacing = -0.02f
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.CENTER,
+                    )
+                },
+            )
         }
-        val subtitle = TextView(context).apply {
-            text = if (registerMode) {
-                "Register an account synced across desktop and mobile sessions."
+        column.addView(appIcon)
+
+        val titleTv = UiKit.text(
+            context,
+            if (registerMode) "Create Account" else "HS Browser",
+            28f,
+            UiKit.ink,
+            bold = true,
+        ).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(context, 18), 0, 0)
+        }
+        val subtitleTv = UiKit.text(
+            context,
+            if (registerMode) "Sync your desktop profiles cleanly on mobile." else "Sign in with your hbrowser.app account.",
+            14.5f,
+            UiKit.muted,
+        ).apply {
+            gravity = Gravity.CENTER
+            setLineSpacing(UiKit.dpf(context, 2f), 1f)
+            setPadding(dp(context, 12), dp(context, 6), dp(context, 12), 0)
+        }
+        column.addView(titleTv)
+        column.addView(subtitleTv)
+
+        // iOS Segmented Control
+        lateinit var emailRow: View
+        lateinit var emailDivider: View
+        lateinit var actionBtn: android.widget.Button
+        lateinit var errorBanner: TextView
+
+        val segSwitch = UiKit.AnimatedPillSwitch(
+            context = context,
+            labels = listOf("Sign In", "Create Account"),
+            initialIndex = if (registerMode) 1 else 0,
+            textSizeSp = 13f,
+        ) { idx ->
+            registerMode = idx == 1
+            errorBanner.visibility = View.GONE
+            titleTv.text = if (registerMode) "Create Account" else "HS Browser"
+            subtitleTv.text = if (registerMode) {
+                "Sync your desktop profiles cleanly on mobile."
             } else {
-                "Launch synced cloud profiles with isolated cookies and mobile fingerprint controls."
+                "Sign in with your hbrowser.app account."
             }
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTextColor(UiKit.obsidianMuted)
-            typeface = UiKit.bodyFont(context, bold = false)
-            setLineSpacing(dp(context, 4).toFloat(), 1f)
-            setPadding(0, dp(context, 14), dp(context, 12), 0)
+            actionBtn.text = if (registerMode) "Create Account" else "Sign In"
+            val emailVis = if (registerMode) View.VISIBLE else View.GONE
+            emailDivider.visibility = emailVis
+            emailRow.visibility = emailVis
+            if (registerMode) UiKit.animateIn(emailRow, 0, 6)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 38)).apply {
+                topMargin = dp(context, 26)
+                bottomMargin = dp(context, 16)
+            }
         }
-        column.addView(eyebrow)
-        column.addView(headline)
-        column.addView(accentRule)
-        column.addView(subtitle)
+        column.addView(segSwitch)
 
-        column.addView(UiKit.spacer(context, 30))
-
-        // 3. Sharp Architectural Form Container (hairline rule, zero bubbly shadow)
-        val formPanel = LinearLayout(context).apply {
+        // Clean Inset Grouped White Input Card
+        val fieldsCard = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiKit.rounded(context, Color.argb(215, 13, 18, 16), UiKit.obsidianBorder, 10, 1)
-            setPadding(dp(context, 20), dp(context, 18), dp(context, 20), dp(context, 22))
+            background = UiKit.groupedCard(context, 16)
+            elevation = UiKit.dpf(context, 1f)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
 
-        val emailFieldBlock = buildDarkField(
+        val (userRowWrap, userInput) = buildGroupedRow(
             context = context,
-            indexLabel = "02",
-            label = "EMAIL ADDRESS",
-            hint = "you@domain.com",
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
-            passwordToggle = false,
-        )
-        val userFieldBlock = buildDarkField(
-            context = context,
-            indexLabel = "01",
-            label = "USERNAME",
-            hint = "Enter workspace handle",
+            hint = "Username",
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-            passwordToggle = false,
+            withEyeToggle = false,
         )
-        val passFieldBlock = buildDarkField(
+        val (emailRowWrap, emailInput) = buildGroupedRow(
             context = context,
-            indexLabel = if (registerMode) "03" else "02",
-            label = "PASSWORD",
-            hint = "Enter passphrase",
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
-            passwordToggle = true,
+            hint = "Email address",
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            withEyeToggle = false,
         )
+        val (passRowWrap, passInput, eyePair) = buildPasswordGroupedRow(context)
+        emailRow = emailRowWrap
+        emailDivider = UiKit.insetDividerView(context, 16)
 
-        emailFieldBlock.container.visibility = if (registerMode) View.VISIBLE else View.GONE
+        val initialEmailVis = if (registerMode) View.VISIBLE else View.GONE
+        emailDivider.visibility = initialEmailVis
+        emailRow.visibility = initialEmailVis
 
-        val errorBanner = TextView(context).apply {
+        fieldsCard.addView(userRowWrap)
+        fieldsCard.addView(emailDivider)
+        fieldsCard.addView(emailRow)
+        fieldsCard.addView(UiKit.insetDividerView(context, 16))
+        fieldsCard.addView(passRowWrap)
+        column.addView(fieldsCard)
+
+        errorBanner = UiKit.text(context, "", 13f, UiKit.rose, medium = true).apply {
             visibility = View.GONE
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(Color.rgb(253, 164, 175))
-            typeface = UiKit.monoFont(context, bold = false)
-            background = UiKit.rounded(context, Color.argb(40, 225, 29, 72), Color.argb(120, 225, 29, 72), 6, 1)
-            setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
+            gravity = Gravity.CENTER
+            background = UiKit.rounded(context, UiKit.roseTint, Color.TRANSPARENT, 12, 0)
+            setPadding(dp(context, 14), dp(context, 10), dp(context, 14), dp(context, 10))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(context, 14)
             }
         }
+        column.addView(errorBanner)
 
-        val actionBtn = Button(context).apply {
-            text = if (registerMode) "CREATE ACCOUNT  \u2192" else "SIGN IN  \u2192"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTextColor(UiKit.signalInk)
-            typeface = UiKit.displayFont(context, bold = true)
-            letterSpacing = 0.08f
-            isAllCaps = false
-            stateListAnimator = null
-            background = RippleDrawable(
-                ColorStateList.valueOf(Color.argb(60, 4, 28, 19)),
-                UiKit.rounded(context, UiKit.signalEmerald, Color.TRANSPARENT, 6, 0),
-                null,
-            )
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 52)).apply {
-                topMargin = dp(context, 18)
-            }
-            UiKit.attachPressScale(this)
-        }
-
-        val spinner = ProgressBar(context).apply {
+        val spinner = UiKit.spinner(context, 28).apply {
             visibility = View.GONE
-            indeterminateTintList = ColorStateList.valueOf(UiKit.signalEmerald)
-            layoutParams = LinearLayout.LayoutParams(dp(context, 24), dp(context, 24)).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(context, 28), dp(context, 28)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 topMargin = dp(context, 14)
             }
         }
+        column.addView(spinner)
 
-        // Animated Underline Tab Rail (Sign In | Register)
-        val tabRail = UnderlineTabSwitch(
-            context = context,
-            labels = listOf("SIGN IN", "REGISTER"),
-            initialIndex = if (registerMode) 1 else 0,
-        ) { idx ->
-            registerMode = idx == 1
-            errorBanner.visibility = View.GONE
-            eyebrow.text = if (registerMode) "NEW WORKSPACE IDENTITY" else "HBROWSER.APP COMPANION"
-            headline.text = if (registerMode) "Create\nyour vault." else "Isolated\nbrowsing."
-            subtitle.text = if (registerMode) {
-                "Register an account synced across desktop and mobile sessions."
-            } else {
-                "Launch synced cloud profiles with isolated cookies and mobile fingerprint controls."
-            }
-            passFieldBlock.indexView.text = if (registerMode) "03" else "02"
-            emailFieldBlock.container.visibility = if (registerMode) View.VISIBLE else View.GONE
-            if (registerMode) UiKit.animateIn(emailFieldBlock.container, 0, 10)
-            actionBtn.text = if (registerMode) "CREATE ACCOUNT  \u2192" else "SIGN IN  \u2192"
-            UiKit.animateIn(headline, 0, 8)
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 42)).apply {
-                bottomMargin = dp(context, 18)
+        actionBtn = UiKit.primaryButton(context, if (registerMode) "Create Account" else "Sign In").apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 50)).apply {
+                topMargin = dp(context, 18)
             }
         }
+        column.addView(actionBtn)
 
-        // Password eye toggle
-        passFieldBlock.eyeBtn?.setOnClickListener {
+        // Push subtle footnote softly down
+        column.addView(
+            View(context).apply {
+                layoutParams = LinearLayout.LayoutParams(1, 0, 1f).apply {
+                    topMargin = dp(context, 24)
+                }
+            },
+        )
+
+        column.addView(
+            UiKit.text(
+                context,
+                "Cloud profiles and cookies stay read-only on mobile.",
+                12f,
+                UiKit.muted,
+            ).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(context, 8), dp(context, 12), dp(context, 8), dp(context, 4))
+            },
+        )
+
+        eyePair.first.setOnClickListener {
             passwordVisible = !passwordVisible
-            val sel = passFieldBlock.input.selectionEnd
-            passFieldBlock.input.inputType = if (passwordVisible) {
+            val sel = passInput.selectionEnd
+            passInput.inputType = if (passwordVisible) {
                 InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
             } else {
                 InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             }
-            passFieldBlock.input.typeface = UiKit.bodyFont(context, bold = false)
-            if (sel >= 0) passFieldBlock.input.setSelection(sel.coerceAtMost(passFieldBlock.input.text.length))
-            passFieldBlock.eyeIcon?.setImageDrawable(
+            passInput.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            if (sel >= 0) passInput.setSelection(sel.coerceAtMost(passInput.text.length))
+            eyePair.second.setImageDrawable(
                 UiKit.vectorIcon(
                     context,
                     UiKit.IconKind.EYE,
-                    if (passwordVisible) UiKit.signalEmerald else UiKit.obsidianMuted,
+                    if (passwordVisible) UiKit.emerald else UiKit.muted,
                     18,
                 ),
             )
         }
 
-        passFieldBlock.input.imeOptions = EditorInfo.IME_ACTION_DONE
-        passFieldBlock.input.setOnEditorActionListener { _, actionId, _ ->
+        passInput.imeOptions = EditorInfo.IME_ACTION_DONE
+        passInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
                 actionBtn.performClick()
                 true
             } else false
         }
 
-        formPanel.addView(tabRail)
-        formPanel.addView(userFieldBlock.container)
-        formPanel.addView(emailFieldBlock.container)
-        formPanel.addView(passFieldBlock.container)
-        formPanel.addView(errorBanner)
-        formPanel.addView(spinner)
-        formPanel.addView(actionBtn)
-
         actionBtn.setOnClickListener {
-            val u = userFieldBlock.input.text.toString().trim()
-            val e = emailFieldBlock.input.text.toString().trim()
-            val p = passFieldBlock.input.text.toString()
+            val u = userInput.text.toString().trim()
+            val e = emailInput.text.toString().trim()
+            val p = passInput.text.toString()
             if (u.isBlank() || p.isBlank() || (registerMode && e.isBlank())) {
-                errorBanner.text = "ERR // Fill all required fields."
+                errorBanner.text = "Please fill in all required fields."
                 errorBanner.visibility = View.VISIBLE
                 return@setOnClickListener
             }
             errorBanner.visibility = View.GONE
             actionBtn.isEnabled = false
             actionBtn.alpha = 0.72f
-            actionBtn.text = "AUTHENTICATING..."
+            actionBtn.text = if (registerMode) "Creating Account..." else "Signing In..."
             spinner.visibility = View.VISIBLE
             onSubmit(
                 registerMode,
@@ -330,345 +262,77 @@ object AuthScreen {
                 e,
                 p,
                 { msg ->
-                    errorBanner.text = "ERR // $msg"
+                    errorBanner.text = msg
                     errorBanner.visibility = View.VISIBLE
                 },
                 {
                     actionBtn.isEnabled = true
                     actionBtn.alpha = 1f
-                    actionBtn.text = if (registerMode) "CREATE ACCOUNT  \u2192" else "SIGN IN  \u2192"
+                    actionBtn.text = if (registerMode) "Create Account" else "Sign In"
                     spinner.visibility = View.GONE
                 },
             )
         }
 
-        column.addView(formPanel)
-
-        // Push footer specs cleanly toward the bottom on tall screens
-        column.addView(View(context).apply {
-            layoutParams = LinearLayout.LayoutParams(1, 0, 1f).apply {
-                topMargin = dp(context, 24)
-            }
-        })
-
-        // 4. Bottom Hardware Spec Strip
-        column.addView(View(context).apply {
-            setBackgroundColor(UiKit.obsidianBorder)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 1).coerceAtLeast(1)).apply {
-                bottomMargin = dp(context, 14)
-            }
-        })
-        val specRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        fun addSpec(top: String, bottom: String, align: Int) {
-            specRow.addView(
-                LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    gravity = align
-                    addView(
-                        TextView(context).apply {
-                            text = top
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                            setTextColor(UiKit.obsidianText)
-                            typeface = UiKit.monoFont(context, bold = true)
-                            letterSpacing = 0.08f
-                            includeFontPadding = false
-                        },
-                    )
-                    addView(
-                        TextView(context).apply {
-                            text = bottom
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-                            setTextColor(UiKit.obsidianMuted)
-                            typeface = UiKit.monoFont(context, bold = false)
-                            letterSpacing = 0.06f
-                            includeFontPadding = false
-                            setPadding(0, dp(context, 3), 0, 0)
-                        },
-                    )
-                },
-            )
-        }
-        addSpec("AES-GCM", "KEYSTORE", Gravity.START)
-        addSpec("GECKOVIEW", "ENGINE", Gravity.CENTER_HORIZONTAL)
-        addSpec("READ-ONLY", "CLOUD SYNC", Gravity.END)
-        column.addView(specRow)
-
         scroll.addView(column)
         root.addView(scroll)
 
-        UiKit.animateIn(masthead, 0, 10)
-        UiKit.animateIn(eyebrow, 40, 10)
-        UiKit.animateIn(headline, 80, 18)
-        UiKit.animateIn(formPanel, 140, 22)
+        UiKit.animateIn(appIcon, 0, 8)
+        UiKit.animateIn(titleTv, 30, 8)
+        UiKit.animateIn(fieldsCard, 70, 12)
+        UiKit.animateIn(actionBtn, 100, 12)
 
         return root to (scroll to column)
     }
 
-    private data class FieldBlock(
-        val container: LinearLayout,
-        val indexView: TextView,
-        val input: EditText,
-        val eyeBtn: FrameLayout?,
-        val eyeIcon: ImageView?,
-    )
-
-    private fun buildDarkField(
+    private fun buildGroupedRow(
         context: Context,
-        indexLabel: String,
-        label: String,
         hint: String,
         inputType: Int,
-        passwordToggle: Boolean,
-    ): FieldBlock {
-        val wrap = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(context, 14)
-            }
-        }
-        val labelRow = LinearLayout(context).apply {
+        withEyeToggle: Boolean,
+    ): Pair<LinearLayout, EditText> {
+        val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(context, 7))
-        }
-        val indexTv = TextView(context).apply {
-            text = indexLabel
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-            setTextColor(UiKit.signalEmerald)
-            typeface = UiKit.monoFont(context, bold = true)
-            letterSpacing = 0.08f
-            includeFontPadding = false
-            setPadding(0, 0, dp(context, 8), 0)
-        }
-        labelRow.addView(indexTv)
-        labelRow.addView(
-            TextView(context).apply {
-                text = label
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-                setTextColor(UiKit.obsidianMuted)
-                typeface = UiKit.monoFont(context, bold = true)
-                letterSpacing = 0.14f
-                includeFontPadding = false
-            },
-        )
-        wrap.addView(labelRow)
-
-        val fieldRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = UiKit.rounded(context, UiKit.obsidianSurface, UiKit.obsidianBorder, 6, 1)
-            setPadding(dp(context, 14), 0, dp(context, if (passwordToggle) 6 else 14), 0)
-            minimumHeight = dp(context, 48)
+            minimumHeight = dp(context, 52)
+            setPadding(dp(context, 16), 0, dp(context, if (withEyeToggle) 6 else 16), 0)
         }
         val edit = EditText(context).apply {
             this.hint = hint
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-            setTextColor(UiKit.obsidianText)
-            setHintTextColor(Color.rgb(79, 98, 91))
-            typeface = UiKit.bodyFont(context, bold = false)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextColor(UiKit.ink)
+            setHintTextColor(UiKit.subtleText)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setSingleLine(true)
             this.inputType = inputType
             background = null
-            setPadding(0, dp(context, 12), 0, dp(context, 12))
+            setPadding(0, dp(context, 14), 0, dp(context, 14))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            setOnFocusChangeListener { _, hasFocus ->
-                fieldRow.background = UiKit.rounded(
-                    context,
-                    if (hasFocus) Color.rgb(18, 26, 23) else UiKit.obsidianSurface,
-                    if (hasFocus) UiKit.signalEmerald else UiKit.obsidianBorder,
-                    6,
-                    if (hasFocus) 1 else 1,
-                )
-            }
         }
-        fieldRow.addView(edit)
-
-        var eyeBtn: FrameLayout? = null
-        var eyeIcon: ImageView? = null
-        if (passwordToggle) {
-            eyeIcon = ImageView(context).apply {
-                setImageDrawable(UiKit.vectorIcon(context, UiKit.IconKind.EYE, UiKit.obsidianMuted, 18))
-                layoutParams = FrameLayout.LayoutParams(dp(context, 18), dp(context, 18), Gravity.CENTER)
-            }
-            eyeBtn = FrameLayout(context).apply {
-                isClickable = true
-                isFocusable = true
-                contentDescription = "Toggle password visibility"
-                layoutParams = LinearLayout.LayoutParams(dp(context, 42), dp(context, 42))
-                addView(eyeIcon)
-            }
-            fieldRow.addView(eyeBtn)
-        }
-        wrap.addView(fieldRow)
-        return FieldBlock(wrap, indexTv, edit, eyeBtn, eyeIcon)
+        row.addView(edit)
+        return row to edit
     }
 
-    /** Crisp architectural tab rail with animated sliding signal-emerald bottom bar. */
-    private class UnderlineTabSwitch(
-        context: Context,
-        private val labels: List<String>,
-        initialIndex: Int = 0,
-        private val onSelect: (Int) -> Unit,
-    ) : FrameLayout(context) {
-        private val track = View(context)
-        private val indicator = View(context)
-        private val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    private fun buildPasswordGroupedRow(context: Context): Triple<LinearLayout, EditText, Pair<FrameLayout, ImageView>> {
+        val (row, edit) = buildGroupedRow(
+            context = context,
+            hint = "Password",
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            withEyeToggle = true,
+        )
+        val eyeIcon = ImageView(context).apply {
+            setImageDrawable(UiKit.vectorIcon(context, UiKit.IconKind.EYE, UiKit.muted, 18))
+            layoutParams = FrameLayout.LayoutParams(dp(context, 18), dp(context, 18), Gravity.CENTER)
         }
-        private val tabs = mutableListOf<TextView>()
-        private var selected = initialIndex.coerceIn(0, (labels.size - 1).coerceAtLeast(0))
-
-        init {
-            track.setBackgroundColor(UiKit.obsidianBorder)
-            addView(track, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 1).coerceAtLeast(1), Gravity.BOTTOM))
-            indicator.setBackgroundColor(UiKit.signalEmerald)
-            addView(indicator, LayoutParams(0, dp(context, 2).coerceAtLeast(2), Gravity.BOTTOM))
-            addView(row)
-
-            labels.forEachIndexed { idx, label ->
-                val tv = TextView(context).apply {
-                    text = label
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    setTextColor(if (idx == selected) UiKit.obsidianText else UiKit.obsidianMuted)
-                    typeface = UiKit.monoFont(context, bold = true)
-                    letterSpacing = 0.14f
-                    gravity = Gravity.CENTER
-                    includeFontPadding = false
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-                    setOnClickListener {
-                        if (selected != idx) {
-                            selected = idx
-                            tabs.forEachIndexed { i, t ->
-                                t.setTextColor(if (i == selected) UiKit.obsidianText else UiKit.obsidianMuted)
-                            }
-                            moveIndicator(animate = true)
-                            onSelect(idx)
-                        }
-                    }
-                }
-                tabs += tv
-                row.addView(tv)
-            }
-            post { moveIndicator(animate = false) }
-            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                if (tabs.isNotEmpty() && tabs[selected].width != indicator.width) {
-                    moveIndicator(animate = false)
-                }
-            }
+        val eyeBtn = FrameLayout(context).apply {
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Toggle password visibility"
+            layoutParams = LinearLayout.LayoutParams(dp(context, 42), dp(context, 42))
+            addView(eyeIcon)
         }
-
-        private fun moveIndicator(animate: Boolean) {
-            if (tabs.isEmpty()) return
-            val target = tabs[selected]
-            val targetW = target.width
-            if (targetW <= 0) return
-            val lp = indicator.layoutParams
-            if (lp.width != targetW) {
-                lp.width = targetW
-                indicator.layoutParams = lp
-            }
-            val x = target.left.toFloat()
-            if (animate) {
-                indicator.animate().translationX(x).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
-            } else {
-                indicator.translationX = x
-            }
-        }
-    }
-
-    /** Custom architectural Canvas backdrop: drafting grid, corner crosshairs, subtle signal glow & scanline. */
-    private class AuthGridBackdropView(context: Context) : View(context) {
-        private val density = context.resources.displayMetrics.density
-        private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(26, 148, 179, 168)
-            strokeWidth = density * 0.6f
-        }
-        private val crossPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(95, 16, 185, 129)
-            strokeWidth = density * 1.1f
-        }
-        private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val scanPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private var sweep = 0f
-        private var animator: ValueAnimator? = null
-
-        override fun onAttachedToWindow() {
-            super.onAttachedToWindow()
-            animator?.cancel()
-            animator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 7000L
-                repeatCount = ValueAnimator.INFINITE
-                interpolator = LinearInterpolator()
-                addUpdateListener {
-                    sweep = it.animatedValue as Float
-                    invalidate()
-                }
-                start()
-            }
-        }
-
-        override fun onDetachedFromWindow() {
-            animator?.cancel()
-            animator = null
-            super.onDetachedFromWindow()
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val w = width.toFloat()
-            val h = height.toFloat()
-            if (w <= 0f || h <= 0f) return
-
-            canvas.drawColor(UiKit.obsidian)
-
-            // Restrained signal-emerald top-right halo
-            glowPaint.shader = RadialGradient(
-                w * 0.88f,
-                h * 0.08f,
-                w * 0.72f,
-                intArrayOf(Color.argb(46, 16, 185, 129), Color.argb(12, 16, 185, 129), Color.TRANSPARENT),
-                floatArrayOf(0f, 0.5f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-            canvas.drawRect(0f, 0f, w, h, glowPaint)
-
-            // Drafting grid
-            val step = 36f * density
-            var x = 0f
-            while (x <= w) {
-                canvas.drawLine(x, 0f, x, h, gridPaint)
-                x += step
-            }
-            var y = 0f
-            while (y <= h) {
-                canvas.drawLine(0f, y, w, y, gridPaint)
-                y += step
-            }
-
-            // Corner crosshair registration marks
-            val m = 20f * density
-            val arm = 8f * density
-            canvas.drawLine(m, m, m + arm, m, crossPaint)
-            canvas.drawLine(m, m, m, m + arm, crossPaint)
-            canvas.drawLine(w - m, m, w - m - arm, m, crossPaint)
-            canvas.drawLine(w - m, m, w - m, m + arm, crossPaint)
-
-            // Subtle sweeping scanline
-            val scanY = sweep * h
-            val band = 90f * density
-            scanPaint.shader = LinearGradient(
-                0f, scanY - band, 0f, scanY,
-                intArrayOf(Color.TRANSPARENT, Color.argb(20, 16, 185, 129)),
-                null,
-                Shader.TileMode.CLAMP,
-            )
-            canvas.drawRect(0f, (scanY - band).coerceAtLeast(0f), w, scanY, scanPaint)
-        }
+        row.addView(eyeBtn)
+        return Triple(row, edit, eyeBtn to eyeIcon)
     }
 
     private fun dp(context: Context, value: Int): Int = UiKit.dp(context, value)

@@ -2,20 +2,29 @@ package com.hstech.hsbrowser
 
 import android.Manifest
 import android.app.AlertDialog
+import android.app.DownloadManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.provider.MediaStore
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.webkit.MimeTypeMap
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -42,7 +51,10 @@ import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.StorageController
 import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebRequestError
+import org.mozilla.geckoview.WebResponse
 import java.io.File
+import java.io.FileOutputStream
+import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
@@ -68,6 +80,7 @@ class BrowserActivity : AppCompatActivity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
+    private val downloadExecutor = Executors.newCachedThreadPool()
     private val myLaunchId: Long = System.nanoTime()
 
     private var cookiePayload: JSONArray = JSONArray()
@@ -94,6 +107,38 @@ class BrowserActivity : AppCompatActivity() {
             }
         }
 
+    private var pendingFilePrompt: GeckoSession.PromptDelegate.FilePrompt? = null
+    private var pendingFileResult: GeckoResult<GeckoSession.PromptDelegate.PromptResponse>? = null
+    private val filePickerLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { activityResult ->
+            val prompt = pendingFilePrompt
+            val result = pendingFileResult
+            pendingFilePrompt = null
+            pendingFileResult = null
+            if (prompt == null || result == null) return@registerForActivityResult
+            if (activityResult.resultCode != RESULT_OK || activityResult.data == null) {
+                log("UPLOAD", "File picker cancelled resultCode=${activityResult.resultCode}")
+                result.complete(prompt.dismiss())
+                return@registerForActivityResult
+            }
+            val uris = extractUrisFromIntent(activityResult.data!!)
+            if (uris.isEmpty()) {
+                log("UPLOAD", "File picker returned empty URI list")
+                result.complete(prompt.dismiss())
+                return@registerForActivityResult
+            }
+            uris.forEach { uri ->
+                runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            }
+            log("UPLOAD", "Selected ${uris.size} file(s) for upload promptType=${prompt.type}")
+            val response = if (prompt.type == GeckoSession.PromptDelegate.FilePrompt.Type.MULTIPLE) {
+                prompt.confirm(this, uris)
+            } else {
+                prompt.confirm(this, uris.first())
+            }
+            result.complete(response)
+        }
+
     private val fallbackRunnable = Runnable {
         log("COOKIES", "Fallback timer fired startLoaded=$startLoaded")
         if (!startLoaded && !isFinishing && !isDestroyed) {
@@ -107,7 +152,7 @@ class BrowserActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = true
-            isAppearanceLightNavigationBars = false
+            isAppearanceLightNavigationBars = true
         }
 
         synchronized(BrowserActivity::class.java) {
@@ -139,13 +184,26 @@ class BrowserActivity : AppCompatActivity() {
                 } else if (canGoBack && session != null) {
                     session?.goBack()
                 } else {
-                    finish()
+                    confirmCloseSession()
                 }
             }
         })
 
         buildUi()
         beginLaunchPipeline()
+    }
+
+    private fun confirmCloseSession() {
+        UiKit.showConfirmDialog(
+            context = this,
+            title = "Close Browser Session?",
+            message = "Do you want to close ${profile.name} and return to profiles?",
+            confirmLabel = "Yes",
+            cancelLabel = "No",
+            destructive = true,
+        ) {
+            finish()
+        }
     }
 
     private fun buildUi() {
@@ -158,19 +216,13 @@ class BrowserActivity : AppCompatActivity() {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
-        val topBarWrap = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        }
-        topBarWrap.addView(
-            UiKit.AmbientBackdropView(this, topBias = true),
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(160)),
-        )
-
+        // Apple Safari-inspired Frosted Translucent Header Chrome
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.argb(232, 255, 255, 255))
-            elevation = dp(4).toFloat()
-            setPadding(dp(10), dp(8), dp(10), dp(6))
+            setBackgroundColor(Color.argb(248, 255, 255, 255))
+            elevation = dp(2).toFloat()
+            setPadding(dp(12), dp(8), dp(12), dp(6))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
 
         val navRow = LinearLayout(this).apply {
@@ -181,21 +233,21 @@ class BrowserActivity : AppCompatActivity() {
         val menuBtn = UiKit.iconCircleButton(
             this,
             UiKit.IconKind.MENU,
-            UiKit.emerald,
-            UiKit.emeraldTint,
-            UiKit.emeraldBorder,
+            UiKit.ink,
+            UiKit.fieldFill,
+            Color.TRANSPARENT,
             34,
             16,
         ) {
             sidebar.open()
         }
 
-        backNavBtn = UiKit.iconCircleButton(this, UiKit.IconKind.BACK, UiKit.ink, UiKit.cardAlt, UiKit.border, 34, 15) {
+        backNavBtn = UiKit.iconCircleButton(this, UiKit.IconKind.BACK, UiKit.ink, UiKit.fieldFill, Color.TRANSPARENT, 32, 15) {
             if (canGoBack) session?.goBack()
         }.apply {
             (layoutParams as LinearLayout.LayoutParams).leftMargin = dp(6)
         }
-        forwardNavBtn = UiKit.iconCircleButton(this, UiKit.IconKind.FORWARD, UiKit.ink, UiKit.cardAlt, UiKit.border, 34, 15) {
+        forwardNavBtn = UiKit.iconCircleButton(this, UiKit.IconKind.FORWARD, UiKit.ink, UiKit.fieldFill, Color.TRANSPARENT, 32, 15) {
             if (canGoForward) session?.goForward()
         }.apply {
             (layoutParams as LinearLayout.LayoutParams).leftMargin = dp(5)
@@ -204,36 +256,36 @@ class BrowserActivity : AppCompatActivity() {
 
         val titleCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(9), 0, dp(6), 0)
+            setPadding(dp(10), 0, dp(6), 0)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        titleText = UiKit.text(this, profile.name, 14f, UiKit.ink, bold = true).apply {
+        titleText = UiKit.text(this, profile.name, 14.5f, UiKit.ink, bold = true).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        subtitleText = UiKit.text(this, "Preparing session...", 10.5f, UiKit.muted).apply {
+        subtitleText = UiKit.text(this, "Preparing session...", 11f, UiKit.muted).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         titleCol.addView(titleText)
         titleCol.addView(subtitleText)
 
-        viewModePill = UiKit.badge(this, "Mobile", UiKit.emerald, UiKit.emeraldTint, 10).apply {
+        viewModePill = UiKit.badge(this, "Mobile", UiKit.emerald, UiKit.emeraldTint, 100).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)).apply {
-                rightMargin = dp(5)
+                rightMargin = dp(6)
             }
             UiKit.attachPressScale(this)
             setOnClickListener {
                 applyViewportMode(!tweaksState.desktopView)
             }
         }
-        val reloadBtn = UiKit.iconCircleButton(this, UiKit.IconKind.RELOAD, UiKit.emerald, UiKit.emeraldTint, UiKit.emeraldBorder, 34, 15) {
+        val reloadBtn = UiKit.iconCircleButton(this, UiKit.IconKind.RELOAD, UiKit.emerald, UiKit.emeraldTint, Color.TRANSPARENT, 32, 15) {
             session?.reload()
         }
-        val closeBtn = UiKit.iconCircleButton(this, UiKit.IconKind.CLOSE, UiKit.rose, UiKit.roseTint, Color.TRANSPARENT, 34, 15) {
-            finish()
+        val closeBtn = UiKit.iconCircleButton(this, UiKit.IconKind.CLOSE, UiKit.rose, UiKit.roseTint, Color.TRANSPARENT, 32, 14) {
+            confirmCloseSession()
         }.apply {
-            (layoutParams as LinearLayout.LayoutParams).leftMargin = dp(5)
+            (layoutParams as LinearLayout.LayoutParams).leftMargin = dp(6)
         }
 
         navRow.addView(menuBtn)
@@ -248,19 +300,19 @@ class BrowserActivity : AppCompatActivity() {
         val urlRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(7), 0, 0)
+            setPadding(0, dp(8), 0, 0)
         }
         urlBox = EditText(this).apply {
             setText(profile.startUrl)
-            textSize = 12.5f
+            textSize = 13.5f
             setTextColor(UiKit.ink)
-            setHintTextColor(UiKit.subtleText)
-            hint = "Enter URL or search"
+            setHintTextColor(UiKit.muted)
+            hint = "Search or enter website name"
             setSingleLine(true)
             imeOptions = EditorInfo.IME_ACTION_GO
-            background = UiKit.rounded(this@BrowserActivity, UiKit.cardAlt, UiKit.border, 13, 1)
+            background = UiKit.rounded(this@BrowserActivity, UiKit.trackFill, Color.TRANSPARENT, 11, 0)
             setPadding(dp(12), dp(7), dp(12), dp(7))
-            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
+            layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f)
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_GO) {
                     loadUrl(text.toString())
@@ -268,9 +320,9 @@ class BrowserActivity : AppCompatActivity() {
                 } else false
             }
         }
-        statusPill = UiKit.badge(this, profile.routeLabel, UiKit.emerald, UiKit.emeraldTint, 11).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)).apply {
-                leftMargin = dp(7)
+        statusPill = UiKit.badge(this, profile.routeLabel, UiKit.emerald, UiKit.emeraldTint, 100).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)).apply {
+                leftMargin = dp(8)
             }
             UiKit.attachPressScale(this)
             setOnClickListener { sidebar.open() }
@@ -294,14 +346,13 @@ class BrowserActivity : AppCompatActivity() {
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = 0
-            progressTintList = android.content.res.ColorStateList.valueOf(UiKit.emerald2)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)).apply {
+            progressTintList = android.content.res.ColorStateList.valueOf(UiKit.emerald)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)).apply {
                 topMargin = dp(6)
             }
         }
         topBar.addView(progress)
-        topBarWrap.addView(topBar)
-        root.addView(topBarWrap)
+        root.addView(topBar)
         root.addView(UiKit.dividerView(this))
 
         val browserWrap = FrameLayout(this).apply {
@@ -323,23 +374,23 @@ class BrowserActivity : AppCompatActivity() {
         val loadingCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            background = UiKit.glassCard(this@BrowserActivity, 24)
+            background = UiKit.groupedCard(this@BrowserActivity, 20)
             setPadding(dp(24), dp(24), dp(24), dp(22))
-            elevation = dp(8).toFloat()
+            elevation = dp(4).toFloat()
             layoutParams = FrameLayout.LayoutParams(dp(290), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
         }
-        loadingCard.addView(UiKit.spinner(this, 44))
-        loadingStatus = UiKit.text(this, "Preparing profile...", 15f, UiKit.ink, bold = true).apply {
+        loadingCard.addView(UiKit.spinner(this, 40))
+        loadingStatus = UiKit.text(this, "Preparing profile...", 15.5f, UiKit.ink, bold = true).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(16), 0, 0)
         }
         loadingCard.addView(loadingStatus)
-        loadingCard.addView(UiKit.badge(this, profile.name, UiKit.emerald, UiKit.emeraldTint, 12).apply {
+        loadingCard.addView(UiKit.badge(this, profile.name, UiKit.emerald, UiKit.emeraldTint, 100).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(10)
             }
         })
-        loadingCard.addView(UiKit.softButton(this, "View launch logs").apply {
+        loadingCard.addView(UiKit.softButton(this, "View Launch Logs").apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)).apply { topMargin = dp(16) }
             setOnClickListener { showLogsDialog() }
         })
@@ -374,7 +425,7 @@ class BrowserActivity : AppCompatActivity() {
         outerRoot.addView(sidebar.rootOverlay)
         setContentView(outerRoot)
         UiKit.applySystemInsets(topBar, browserWrap)
-        UiKit.animateIn(loadingCard, 40)
+        UiKit.animateIn(loadingCard, 30)
     }
 
     private fun renderBookmarksBar() {
@@ -389,16 +440,16 @@ class BrowserActivity : AppCompatActivity() {
             val chip = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = UiKit.rounded(this@BrowserActivity, UiKit.cardAlt, UiKit.border, 12, 1)
-                setPadding(dp(9), dp(5), dp(10), dp(5))
+                background = UiKit.rounded(this@BrowserActivity, UiKit.fieldFill, Color.TRANSPARENT, 100, 0)
+                setPadding(dp(10), dp(4), dp(11), dp(4))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)).apply {
                     rightMargin = dp(6)
                 }
                 addView(ImageView(this@BrowserActivity).apply {
-                    setImageDrawable(UiKit.vectorIcon(this@BrowserActivity, UiKit.IconKind.STAR, UiKit.amber, 13))
-                    layoutParams = LinearLayout.LayoutParams(dp(13), dp(13)).apply { rightMargin = dp(5) }
+                    setImageDrawable(UiKit.vectorIcon(this@BrowserActivity, UiKit.IconKind.STAR, UiKit.amber, 12))
+                    layoutParams = LinearLayout.LayoutParams(dp(12), dp(12)).apply { rightMargin = dp(5) }
                 })
-                addView(UiKit.text(this@BrowserActivity, bk.name, 11.5f, UiKit.ink, medium = true).apply {
+                addView(UiKit.text(this@BrowserActivity, bk.name, 12f, UiKit.ink, medium = true).apply {
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                 })
@@ -409,7 +460,7 @@ class BrowserActivity : AppCompatActivity() {
         }
         if (bookmarks.isEmpty()) {
             bookmarksBarRow.addView(
-                UiKit.text(this, "No cloud bookmarks", 11.5f, UiKit.muted).apply {
+                UiKit.text(this, "No cloud bookmarks", 12f, UiKit.muted).apply {
                     setPadding(dp(4), 0, dp(8), 0)
                 },
             )
@@ -417,8 +468,8 @@ class BrowserActivity : AppCompatActivity() {
         val allChip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = UiKit.rounded(this@BrowserActivity, UiKit.emeraldTint, UiKit.emeraldBorder, 12, 1)
-            setPadding(dp(9), dp(5), dp(9), dp(5))
+            background = UiKit.rounded(this@BrowserActivity, UiKit.emeraldTint, Color.TRANSPARENT, 100, 0)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28))
             addView(ImageView(this@BrowserActivity).apply {
                 setImageDrawable(UiKit.vectorIcon(this@BrowserActivity, UiKit.IconKind.BOOKMARK, UiKit.emerald, 12))
@@ -428,8 +479,8 @@ class BrowserActivity : AppCompatActivity() {
                 UiKit.text(
                     this@BrowserActivity,
                     if (bookmarks.isEmpty()) "Sync" else "All (${bookmarks.size})",
-                    11f,
-                    UiKit.emeraldDeep,
+                    11.5f,
+                    UiKit.emerald,
                     bold = true,
                 ),
             )
@@ -439,7 +490,7 @@ class BrowserActivity : AppCompatActivity() {
         bookmarksBarRow.addView(allChip)
         if (bookmarksBarScroll.visibility != View.VISIBLE) {
             bookmarksBarScroll.visibility = View.VISIBLE
-            UiKit.animateIn(bookmarksBarScroll, 0, 6)
+            UiKit.animateIn(bookmarksBarScroll, 0, 5)
         }
     }
 
@@ -611,6 +662,10 @@ class BrowserActivity : AppCompatActivity() {
                 if (!title.isNullOrBlank() && title != "about:blank") {
                     subtitleText.text = title
                 }
+            }
+
+            override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
+                handleExternalDownload(response)
             }
 
             override fun onCrash(session: GeckoSession) {
@@ -812,7 +867,243 @@ class BrowserActivity : AppCompatActivity() {
                     .show()
                 return result
             }
+
+            override fun onFilePrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.FilePrompt,
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+                pendingFileResult?.let { prevRes ->
+                    pendingFilePrompt?.let { prevPrompt -> prevRes.complete(prevPrompt.dismiss()) }
+                }
+                val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+                pendingFilePrompt = prompt
+                pendingFileResult = result
+
+                val normalizedMimes = normalizeMimeTypes(prompt.mimeTypes)
+                val primaryType = when {
+                    normalizedMimes.size == 1 -> normalizedMimes[0]
+                    normalizedMimes.isNotEmpty() && normalizedMimes.all { it.startsWith("image/") } -> "image/*"
+                    normalizedMimes.isNotEmpty() && normalizedMimes.all { it.startsWith("video/") } -> "video/*"
+                    else -> "*/*"
+                }
+                val isMultiple = prompt.type == GeckoSession.PromptDelegate.FilePrompt.Type.MULTIPLE
+                val pickerIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = primaryType
+                    if (normalizedMimes.size > 1) {
+                        putExtra(Intent.EXTRA_MIME_TYPES, normalizedMimes.toTypedArray())
+                    }
+                    if (isMultiple) {
+                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    }
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val chooser = Intent.createChooser(
+                    pickerIntent,
+                    if (isMultiple) "Select Media or Files" else "Select Media or File",
+                )
+                log("UPLOAD", "Opening file picker type=${prompt.type} primary=$primaryType mimes=${normalizedMimes.joinToString(",")}")
+                runCatching {
+                    filePickerLauncher.launch(chooser)
+                }.onFailure { err ->
+                    log("UPLOAD", "File picker failed: ${err.message}")
+                    pendingFilePrompt = null
+                    pendingFileResult = null
+                    result.complete(prompt.dismiss())
+                    Toast.makeText(this@BrowserActivity, "Could not open media picker", Toast.LENGTH_SHORT).show()
+                }
+                return result
+            }
         }
+    }
+
+    private fun extractUrisFromIntent(data: Intent): Array<Uri> {
+        val out = mutableListOf<Uri>()
+        val clip = data.clipData
+        if (clip != null && clip.itemCount > 0) {
+            for (i in 0 until clip.itemCount) {
+                clip.getItemAt(i)?.uri?.let { out += it }
+            }
+        }
+        data.data?.let { single ->
+            if (out.none { it == single }) out += single
+        }
+        return out.toTypedArray()
+    }
+
+    private fun normalizeMimeTypes(raw: Array<out String>?): List<String> {
+        if (raw == null || raw.isEmpty()) return emptyList()
+        val mimeMap = MimeTypeMap.getSingleton()
+        val result = linkedSetOf<String>()
+        for (entry in raw) {
+            val clean = entry.trim().lowercase()
+            if (clean.isBlank()) continue
+            if (clean.startsWith(".")) {
+                val ext = clean.removePrefix(".")
+                val mapped = mimeMap.getMimeTypeFromExtension(ext)
+                if (!mapped.isNullOrBlank()) result += mapped
+            } else if (clean.contains("/")) {
+                result += clean
+            }
+        }
+        return result.toList()
+    }
+
+    private fun handleExternalDownload(response: WebResponse) {
+        val mimeType = headerIgnoreCase(response.headers, "content-type")
+            ?.substringBefore(';')
+            ?.trim()
+            ?.takeIf { it.contains("/") }
+            ?: "application/octet-stream"
+        val fileName = parseDownloadFilename(response.headers, response.uri, mimeType)
+        val body = response.body
+        log("DOWNLOAD", "External response uri=${AppLog.redactUrl(response.uri)} name=$fileName mime=$mimeType hasBody=${body != null}")
+
+        if (body == null) {
+            if (response.uri.startsWith("http://") || response.uri.startsWith("https://")) {
+                runCatching {
+                    val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                    val req = DownloadManager.Request(Uri.parse(response.uri))
+                        .setTitle(fileName)
+                        .setDescription("Downloading with HS Browser")
+                        .setMimeType(mimeType)
+                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "HSBrowser/$fileName")
+                    dm.enqueue(req)
+                    Toast.makeText(this, "Downloading $fileName...", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    log("DOWNLOAD", "DownloadManager fallback failed: ${err.message}")
+                    Toast.makeText(this, "Download failed: ${err.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+            return
+        }
+
+        Toast.makeText(this, "Downloading $fileName...", Toast.LENGTH_SHORT).show()
+        downloadExecutor.execute {
+            var totalBytes = 0L
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                        put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                        put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/HSBrowser")
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val resolver = contentResolver
+                    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: error("Failed to create download entry")
+                    try {
+                        resolver.openOutputStream(uri)?.use { out ->
+                            body.use { input ->
+                                val buf = ByteArray(16 * 1024)
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n <= 0) break
+                                    out.write(buf, 0, n)
+                                    totalBytes += n
+                                }
+                                out.flush()
+                            }
+                        } ?: error("Cannot open output stream")
+                        val publish = ContentValues().apply {
+                            put(MediaStore.Downloads.IS_PENDING, 0)
+                        }
+                        resolver.update(uri, publish, null, null)
+                    } catch (t: Throwable) {
+                        runCatching { resolver.delete(uri, null, null) }
+                        throw t
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    val dir = File(
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                        "HSBrowser",
+                    )
+                    if (!dir.exists()) dir.mkdirs()
+                    var outFile = File(dir, fileName)
+                    if (outFile.exists()) {
+                        val dot = fileName.lastIndexOf('.')
+                        val stem = if (dot > 0) fileName.substring(0, dot) else fileName
+                        val ext = if (dot > 0) fileName.substring(dot) else ""
+                        outFile = File(dir, "${stem}_${System.currentTimeMillis()}$ext")
+                    }
+                    FileOutputStream(outFile).use { out ->
+                        body.use { input ->
+                            val buf = ByteArray(16 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                out.write(buf, 0, n)
+                                totalBytes += n
+                            }
+                            out.flush()
+                        }
+                    }
+                    MediaScannerConnection.scanFile(
+                        applicationContext,
+                        arrayOf(outFile.absolutePath),
+                        arrayOf(mimeType),
+                        null,
+                    )
+                }
+            }.onSuccess {
+                log("DOWNLOAD", "Saved file=$fileName bytes=$totalBytes")
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this, "Downloaded to Downloads/HSBrowser/$fileName", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.onFailure { err ->
+                runCatching { body.close() }
+                log("DOWNLOAD", "Download failed name=$fileName err=${err.javaClass.simpleName}: ${err.message}")
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this, "Download failed: ${err.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun headerIgnoreCase(headers: Map<String, String>, key: String): String? {
+        headers[key]?.let { return it }
+        return headers.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
+    }
+
+    private fun parseDownloadFilename(headers: Map<String, String>, uriStr: String, mimeType: String): String {
+        val disposition = headerIgnoreCase(headers, "content-disposition").orEmpty()
+        var candidate = ""
+        if (disposition.isNotBlank()) {
+            Regex("filename\\*\\s*=\\s*(?:UTF-8|utf-8)''([^;]+)").find(disposition)?.let { m ->
+                candidate = runCatching { URLDecoder.decode(m.groupValues[1].trim(), "UTF-8") }.getOrElse { m.groupValues[1] }
+            }
+            if (candidate.isBlank()) {
+                Regex("filename\\s*=\\s*\"([^\"]+)\"", RegexOption.IGNORE_CASE).find(disposition)?.let { m ->
+                    candidate = m.groupValues[1]
+                }
+            }
+            if (candidate.isBlank()) {
+                Regex("filename\\s*=\\s*([^;\\s]+)", RegexOption.IGNORE_CASE).find(disposition)?.let { m ->
+                    candidate = m.groupValues[1].trim('"', '\'')
+                }
+            }
+        }
+        if (candidate.isBlank()) {
+            val segment = runCatching { Uri.parse(uriStr).lastPathSegment.orEmpty() }.getOrElse { "" }
+            candidate = segment.substringBefore('?').substringBefore('#')
+        }
+        var sanitized = candidate
+            .replace(Regex("[/\\\\:*?\"<>|\\r\\n]"), "_")
+            .trim()
+        if (sanitized.isBlank() || sanitized == "." || sanitized == "..") {
+            sanitized = "download_${System.currentTimeMillis()}"
+        }
+        if (!sanitized.contains('.')) {
+            val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
+            if (!ext.isNullOrBlank()) sanitized = "$sanitized.$ext"
+        }
+        return sanitized
     }
 
     private fun installBridgeExtension(runtime: GeckoRuntime) {
@@ -887,11 +1178,11 @@ class BrowserActivity : AppCompatActivity() {
         if (tweaksState.desktopView) {
             viewModePill.text = "Desktop"
             viewModePill.setTextColor(UiKit.violet)
-            viewModePill.background = UiKit.rounded(this, UiKit.violetTint, Color.TRANSPARENT, 10, 0)
+            viewModePill.background = UiKit.rounded(this, UiKit.violetTint, Color.TRANSPARENT, 100, 0)
         } else {
             viewModePill.text = "Mobile"
             viewModePill.setTextColor(UiKit.emerald)
-            viewModePill.background = UiKit.rounded(this, UiKit.emeraldTint, Color.TRANSPARENT, 10, 0)
+            viewModePill.background = UiKit.rounded(this, UiKit.emeraldTint, Color.TRANSPARENT, 100, 0)
         }
     }
 
@@ -1358,6 +1649,12 @@ class BrowserActivity : AppCompatActivity() {
         readyOpenRunnable = null
         pendingAndroidPermCallback?.reject()
         pendingAndroidPermCallback = null
+        pendingFileResult?.let { res ->
+            pendingFilePrompt?.let { prompt -> runCatching { res.complete(prompt.dismiss()) } }
+        }
+        pendingFilePrompt = null
+        pendingFileResult = null
+        downloadExecutor.shutdown()
         session?.let { s ->
             runCatching { s.close() }
                 .onSuccess { log("BROWSER", "GeckoSession closed") }
