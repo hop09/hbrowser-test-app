@@ -1,0 +1,6 @@
+{
+  "name": "HS Browser",
+  "description": "Android companion for HS Browser with cloud profile sync, cookie bridge, and GeckoView isolation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

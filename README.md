@@ -1,11 +1,11 @@
-<div align="center">
+# HS Browser Android
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Android companion for HS Browser.
 
-  <h1>Built with AI Studio</h2>
+- Uses the same desktop account API: `https://hbrowser.app/api/auth`
+- Loads profiles from `https://hbrowser.app/api/profiles`
+- Creates, edits, shares, and deletes profile metadata through the same profile API
+- Launches profiles on the phone with GeckoView
+- Basic mobile fingerprint controls: user agent, language, timezone override, geolocation permission/fake coordinates, WebRTC mode, canvas noise, and audio noise
 
-  <p>The fastest path from prompt to production with Gemini.</p>
-
-  <a href="https://aistudio.google.com/apps">Start building</a>
-
-</div>
+Desktop Chrome profile data is not copied into GeckoView. The Android app uses the synced profile settings and keeps separate GeckoView storage per profile.

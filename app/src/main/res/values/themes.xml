@@ -1,0 +1,11 @@
+<resources>
+    <style name="Theme.HSBrowser" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">#0E7C5B</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#11946B</item>
+        <item name="android:windowBackground">#F5F7FA</item>
+        <item name="android:statusBarColor">#F5F7FA</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
