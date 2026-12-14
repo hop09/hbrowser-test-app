@@ -1,8 +1,6 @@
 package com.hstech.hsbrowser
 
 import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -62,6 +60,7 @@ class MainActivity : AppCompatActivity() {
     private var navSlots: Map<Tab, Pair<ImageView, TextView>> = emptyMap()
     private var profilesAdapter: ProfileAdapter? = null
     private var profilesCountLabel: TextView? = null
+    private var inAddAccountFlow: Boolean = false
 
     private val storagePermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
@@ -83,6 +82,11 @@ class MainActivity : AppCompatActivity() {
         api = ApiClient(this)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (inAddAccountFlow && api.isLoggedIn) {
+                    inAddAccountFlow = false
+                    showShell()
+                    return
+                }
                 if (!api.isLoggedIn) {
                     confirmExitApp()
                     return
@@ -157,7 +161,8 @@ class MainActivity : AppCompatActivity() {
         executor.shutdown()
     }
 
-    private fun showLogin(initialRegister: Boolean = false) {
+    private fun showLogin(initialRegister: Boolean = false, canCancel: Boolean = false) {
+        inAddAccountFlow = canCancel
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = true
             isAppearanceLightNavigationBars = true
@@ -165,6 +170,15 @@ class MainActivity : AppCompatActivity() {
         val (root, insetTargets) = AuthScreen.build(
             context = this,
             initialRegister = initialRegister,
+            savedAccounts = api.getSavedAccounts(),
+            canCancel = canCancel,
+            onCancel = {
+                inAddAccountFlow = false
+                showShell()
+            },
+            onSelectSavedAccount = { acc ->
+                performSwitchAccount(acc)
+            },
             onSubmit = { registerMode, u, e, p, onError, onReset ->
                 runAsync(
                     work = {
@@ -174,7 +188,9 @@ class MainActivity : AppCompatActivity() {
                         api.login(u, p)
                     },
                     done = {
+                        inAddAccountFlow = false
                         profiles = api.cachedProfiles()
+                        selectedProfileId = profiles.firstOrNull()?.id
                         currentTab = Tab.HOME
                         showShell()
                         loadProfiles()
@@ -190,7 +206,84 @@ class MainActivity : AppCompatActivity() {
         UiKit.applySystemInsets(insetTargets.first, insetTargets.second)
     }
 
+    private fun performSwitchAccount(acc: ApiClient.SavedAccount) {
+        if (!api.switchAccount(acc.key)) return
+        inAddAccountFlow = false
+        profiles = api.cachedProfiles()
+        selectedProfileId = profiles.firstOrNull()?.id
+        segmentFilter = SegmentFilter.ALL
+        activeTagFilter = null
+        searchQuery = ""
+        syncStatusLabel = "Syncing..."
+        currentTab = Tab.HOME
+        showShell()
+        loadProfiles()
+        toast("Switched to ${acc.label}")
+    }
+
+    private fun confirmRemoveSavedAccount(acc: ApiClient.SavedAccount) {
+        UiKit.showConfirmDialog(
+            context = this,
+            title = "Remove ${acc.label}?",
+            message = "This removes this saved session from the device.",
+            confirmLabel = "Remove",
+            cancelLabel = "Cancel",
+            destructive = true,
+        ) {
+            api.removeAccount(acc.key)
+            if (!api.isLoggedIn) {
+                profiles = emptyList()
+                selectedProfileId = null
+                showLogin()
+            } else {
+                profiles = api.cachedProfiles()
+                selectedProfileId = profiles.firstOrNull()?.id
+                renderCurrentTab(animate = false, slideRight = true)
+            }
+        }
+    }
+
+    private fun openAccountSwitcherSheet() {
+        val list = api.getSavedAccounts()
+        if (list.isEmpty()) {
+            showLogin(canCancel = api.isLoggedIn)
+            return
+        }
+        ProfileSheets.showAccountsSheet(
+            context = this,
+            accounts = list,
+            activeKey = api.activeAccountKey(),
+            onSwitch = { acc -> performSwitchAccount(acc) },
+            onRemove = { acc -> confirmRemoveSavedAccount(acc) },
+            onAddAccount = { showLogin(initialRegister = false, canCancel = true) },
+        )
+    }
+
+    private fun handleLogoutCurrent(expiredMessage: String? = null) {
+        val next = api.logoutCurrentAccount()
+        if (next != null) {
+            profiles = api.cachedProfiles()
+            selectedProfileId = profiles.firstOrNull()?.id
+            currentTab = Tab.HOME
+            showShell()
+            loadProfiles()
+            toast(
+                if (expiredMessage.isNullOrBlank()) {
+                    "Signed out. Switched to ${next.label}"
+                } else {
+                    "$expiredMessage Switched to ${next.label}"
+                },
+            )
+        } else {
+            profiles = emptyList()
+            selectedProfileId = null
+            if (!expiredMessage.isNullOrBlank()) toast(expiredMessage)
+            showLogin()
+        }
+    }
+
     private fun showShell() {
+        inAddAccountFlow = false
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = true
             isAppearanceLightNavigationBars = true
@@ -346,7 +439,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(18), dp(12), dp(18), dp(28))
         }
 
-        // Clean top toolbar: Tag Filter left + Sync right
+        // Clean top toolbar: Tag Filter left + Account Switcher + Sync right
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -365,6 +458,43 @@ class MainActivity : AppCompatActivity() {
             },
         )
         topBar.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+
+        val savedCount = api.getSavedAccounts().size
+        val accountInitial = api.userLabel.firstOrNull()?.uppercase() ?: "H"
+        val switcherPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = UiKit.rounded(this@MainActivity, Color.argb(242, 255, 255, 255), Color.argb(18, 0, 0, 0), 100, 1)
+            setPadding(dp(4), dp(4), dp(10), dp(4))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply {
+                rightMargin = dp(8)
+            }
+            UiKit.attachPressScale(this)
+            setOnClickListener { openAccountSwitcherSheet() }
+            addView(
+                FrameLayout(this@MainActivity).apply {
+                    background = UiKit.emeraldHero(this@MainActivity, 14)
+                    layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+                    addView(UiKit.text(this@MainActivity, accountInitial, 12f, Color.WHITE, bold = true).apply {
+                        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+                    })
+                },
+            )
+            addView(
+                UiKit.text(
+                    this@MainActivity,
+                    if (savedCount > 1) "${api.userLabel} ($savedCount)" else api.userLabel,
+                    12.5f,
+                    UiKit.ink,
+                    medium = true,
+                ).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(dp(7), 0, 0, 0)
+                },
+            )
+        }
+        topBar.addView(switcherPill)
         topBar.addView(buildSyncButton())
         col.addView(topBar)
 
@@ -897,8 +1027,97 @@ class MainActivity : AppCompatActivity() {
                 setPadding(0, dp(3), 0, 0)
             })
         })
-        accountCard.addView(UiKit.badge(this, "v1.0.9", UiKit.emerald, UiKit.emeraldTint))
+        accountCard.addView(UiKit.badge(this, "v1.1.0", UiKit.emerald, UiKit.emeraldTint))
         col.addView(accountCard)
+
+        // Multi-User Accounts & Switcher Section
+        col.addView(
+            UiKit.text(this, "ACCOUNTS", 12f, UiKit.muted, medium = true).apply {
+                letterSpacing = 0.04f
+                setPadding(dp(14), dp(20), 0, dp(8))
+            },
+        )
+        val accountsCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = UiKit.groupedCard(this@MainActivity, 16)
+            elevation = UiKit.dpf(this@MainActivity, 1f)
+        }
+        val savedAccounts = api.getSavedAccounts()
+        val activeKey = api.activeAccountKey()
+        savedAccounts.forEachIndexed { idx, acc ->
+            if (idx > 0) accountsCard.addView(UiKit.insetDividerView(this, 62))
+            val isActive = acc.key == activeKey
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(11), dp(12), dp(11))
+                UiKit.attachPressScale(this)
+                setOnClickListener {
+                    if (!isActive) performSwitchAccount(acc)
+                }
+            }
+            row.addView(
+                FrameLayout(this).apply {
+                    background = if (isActive) UiKit.emeraldHero(this@MainActivity, 18) else UiKit.rounded(this@MainActivity, UiKit.fieldFill, Color.TRANSPARENT, 18, 0)
+                    layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+                    addView(
+                        UiKit.text(this@MainActivity, acc.initial, 14f, if (isActive) Color.WHITE else UiKit.ink, bold = true).apply {
+                            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+                        },
+                    )
+                },
+            )
+            row.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), 0, dp(8), 0)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addView(UiKit.text(this@MainActivity, acc.label, 15f, UiKit.ink, bold = isActive, medium = !isActive))
+                if (acc.handle.isNotBlank()) {
+                    addView(UiKit.text(this@MainActivity, acc.handle, 12f, UiKit.muted).apply {
+                        setPadding(0, dp(2), 0, 0)
+                    })
+                }
+            })
+            if (isActive) {
+                row.addView(UiKit.badge(this, "Active", UiKit.emerald, UiKit.emeraldTint))
+            } else {
+                row.addView(
+                    UiKit.badge(this, "Switch", UiKit.sky, UiKit.skyTint).apply {
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            rightMargin = dp(6)
+                        }
+                    },
+                )
+                row.addView(
+                    UiKit.iconCircleButton(this, UiKit.IconKind.CLOSE, UiKit.rose, UiKit.roseTint, Color.TRANSPARENT, 28, 12) {
+                        confirmRemoveSavedAccount(acc)
+                    },
+                )
+            }
+            accountsCard.addView(row)
+        }
+        if (savedAccounts.isNotEmpty()) {
+            accountsCard.addView(UiKit.insetDividerView(this, 62))
+        }
+        val addAccountRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            UiKit.attachPressScale(this)
+            setOnClickListener { showLogin(initialRegister = false, canCancel = true) }
+            addView(UiKit.iosSettingsIcon(this@MainActivity, UiKit.IconKind.PLUS, UiKit.sky, 34, 16))
+            addView(
+                UiKit.text(this@MainActivity, "Add Account", 15f, UiKit.sky, medium = true).apply {
+                    setPadding(dp(12), 0, dp(8), 0)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                },
+            )
+            addView(ImageView(this@MainActivity).apply {
+                setImageDrawable(UiKit.vectorIcon(this@MainActivity, UiKit.IconKind.CHEVRON_RIGHT, UiKit.subtleText, 15))
+            })
+        }
+        accountsCard.addView(addAccountRow)
+        col.addView(accountsCard)
 
         // Environment Grouped Info
         col.addView(
@@ -928,11 +1147,12 @@ class MainActivity : AppCompatActivity() {
         envCard.addView(UiKit.insetDividerView(this, 16))
         addEnvRow("Cloud Sync Policy", "Read-Only Mobile")
         envCard.addView(UiKit.insetDividerView(this, 16))
-        addEnvRow("App Version", "1.0.9")
+        addEnvRow("App Version", "1.1.0")
         col.addView(envCard)
 
         // Standalone Destructive Sign Out Row (classic iOS Settings pattern)
         col.addView(UiKit.spacer(this, 16))
+        val hasOthers = savedAccounts.count { it.key != activeKey } > 0
         val signOutCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -943,78 +1163,22 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 UiKit.showConfirmDialog(
                     context = this@MainActivity,
-                    title = "Sign Out?",
-                    message = "You can sign back in anytime using your hbrowser.app credentials.",
+                    title = "Sign Out ${api.userLabel}?",
+                    message = if (hasOthers) {
+                        "This removes the current account and switches to your next saved account."
+                    } else {
+                        "You can sign back in anytime using your hbrowser.app credentials."
+                    },
                     confirmLabel = "Sign Out",
                     cancelLabel = "Cancel",
                     destructive = true,
                 ) {
-                    api.logout()
-                    profiles = emptyList()
-                    selectedProfileId = null
-                    showLogin()
+                    handleLogoutCurrent()
                 }
             }
             addView(UiKit.text(this@MainActivity, "Sign Out", 15.5f, UiKit.rose, bold = true))
         }
         col.addView(signOutCard)
-
-        // Diagnostic Logs Section
-        col.addView(
-            UiKit.text(this, "DIAGNOSTIC LOGS", 12f, UiKit.muted, medium = true).apply {
-                letterSpacing = 0.04f
-                setPadding(dp(14), dp(22), 0, dp(3))
-            },
-        )
-        col.addView(
-            UiKit.text(this, "Cookie values, proxy passwords, and URL tokens are redacted.", 11.5f, UiKit.muted).apply {
-                setPadding(dp(14), 0, 0, dp(8))
-            },
-        )
-        val logCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = UiKit.groupedCard(this@MainActivity, 16)
-            elevation = UiKit.dpf(this@MainActivity, 1f)
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-        }
-        val logText = UiKit.text(this, AppLog.read(this), 11f, UiKit.ink, mono = true).apply {
-            setTextIsSelectable(true)
-            background = UiKit.rounded(this@MainActivity, UiKit.bgCanvas, Color.TRANSPARENT, 12, 0)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-        }
-        logCard.addView(logText)
-
-        val btnRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(12), 0, 0)
-        }
-        val refreshBtn = UiKit.primaryButton(this, "Refresh").apply {
-            minHeight = dp(40)
-            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
-            setOnClickListener { logText.text = AppLog.read(this@MainActivity) }
-        }
-        val copyBtn = UiKit.softButton(this, "Copy", UiKit.ink, UiKit.fieldFill).apply {
-            minHeight = dp(40)
-            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(8) }
-            setOnClickListener {
-                val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cb.setPrimaryClip(ClipData.newPlainText("HS Browser logs", logText.text.toString()))
-                toast("Logs copied")
-            }
-        }
-        val clearBtn = UiKit.softButton(this, "Clear", UiKit.rose, UiKit.roseTint).apply {
-            minHeight = dp(40)
-            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(8) }
-            setOnClickListener {
-                AppLog.clear(this@MainActivity)
-                logText.text = AppLog.read(this@MainActivity)
-            }
-        }
-        btnRow.addView(refreshBtn)
-        btnRow.addView(copyBtn)
-        btnRow.addView(clearBtn)
-        logCard.addView(btnRow)
-        col.addView(logCard)
 
         scroll.addView(col)
         activeScrollView = scroll
@@ -1050,9 +1214,7 @@ class MainActivity : AppCompatActivity() {
                 stopSyncSpin()
                 swipeRefresh?.isRefreshing = false
                 if (err is AuthExpiredException) {
-                    api.logout()
-                    toast(err.message ?: "Session expired")
-                    showLogin()
+                    handleLogoutCurrent(err.message ?: "Session expired.")
                     return@runAsync
                 }
                 syncStatusLabel = "Sync failed"
@@ -1099,8 +1261,7 @@ class MainActivity : AppCompatActivity() {
                     fail = { err ->
                         if (err is AuthExpiredException) {
                             done(null)
-                            api.logout()
-                            showLogin()
+                            handleLogoutCurrent(err.message ?: "Session expired.")
                         } else {
                             done(err.message ?: "Share failed")
                         }
@@ -1128,8 +1289,7 @@ class MainActivity : AppCompatActivity() {
             fail = { err ->
                 if (err is AuthExpiredException) {
                     done(null)
-                    api.logout()
-                    showLogin()
+                    handleLogoutCurrent(err.message ?: "Session expired.")
                 } else {
                     done(err.message ?: "Unshare failed")
                     toast(err.message ?: "Unshare failed")
@@ -1165,8 +1325,7 @@ class MainActivity : AppCompatActivity() {
                 fail = { err ->
                     if (err is AuthExpiredException) {
                         done(null)
-                        api.logout()
-                        showLogin()
+                        handleLogoutCurrent(err.message ?: "Session expired.")
                     } else {
                         done(err.message ?: "Delete failed")
                     }

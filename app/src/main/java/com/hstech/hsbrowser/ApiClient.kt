@@ -10,12 +10,13 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.util.Locale
 import java.util.zip.ZipInputStream
 
 class AuthExpiredException(message: String) : IllegalStateException(message)
 
 /**
- * Backend client for hbrowser.app.
+ * Backend client for hbrowser.app with encrypted multi-account switching.
  * Strictly prohibits profile metadata/sync POST uploads so desktop profiles are never overwritten.
  */
 class ApiClient(context: Context) {
@@ -23,6 +24,30 @@ class ApiClient(context: Context) {
     private val store = SecureStore(appContext)
     private val apiBase = "https://hbrowser.app"
     private val authBase = "$apiBase/api/auth"
+
+    data class SavedAccount(
+        val key: String,
+        val username: String,
+        val email: String,
+        val displayName: String,
+        val token: String,
+        val userJson: String,
+        val profilesCacheJson: String = "[]",
+        val lastActiveAt: Long = System.currentTimeMillis(),
+    ) {
+        val label: String
+            get() = displayName.ifBlank { username }.ifBlank { email }.ifBlank { "HS User" }
+
+        val handle: String
+            get() = username.ifBlank { email }
+
+        val initial: String
+            get() = label.firstOrNull()?.uppercase() ?: "H"
+    }
+
+    init {
+        migrateLegacySessionIfNeeded()
+    }
 
     var token: String?
         get() = store.getString("token")
@@ -54,19 +79,98 @@ class ApiClient(context: Context) {
                 .ifBlank { ProfileParser.optCleanString(u, "email") }
         }
 
+    fun activeAccountKey(): String? = store.getString(KEY_ACTIVE_ACCOUNT)
+
+    fun getSavedAccounts(): List<SavedAccount> {
+        val activeKey = activeAccountKey()
+        val list = readSavedAccountsMutable()
+        return list.sortedWith(
+            compareByDescending<SavedAccount> { it.key == activeKey }
+                .thenByDescending { it.lastActiveAt },
+        )
+    }
+
+    fun switchAccount(key: String): Boolean {
+        val list = readSavedAccountsMutable()
+        val idx = list.indexOfFirst { it.key == key }
+        if (idx < 0) return false
+        val target = list[idx].copy(lastActiveAt = System.currentTimeMillis())
+        list[idx] = target
+        writeSavedAccounts(list)
+        applyActiveSession(target)
+        return true
+    }
+
+    fun removeAccount(key: String): Boolean {
+        val list = readSavedAccountsMutable()
+        val removed = list.removeAll { it.key == key }
+        if (!removed) return false
+        writeSavedAccounts(list)
+        if (activeAccountKey() == key) {
+            val fallback = list.maxByOrNull { it.lastActiveAt }
+            if (fallback != null) {
+                applyActiveSession(fallback)
+            } else {
+                clearActiveSession()
+            }
+        }
+        return true
+    }
+
+    /** Logs out of only the active account; switches to another saved account if available. */
+    fun logoutCurrentAccount(): SavedAccount? {
+        val activeKey = activeAccountKey()
+        val list = readSavedAccountsMutable()
+        if (!activeKey.isNullOrBlank()) {
+            list.removeAll { it.key == activeKey }
+            writeSavedAccounts(list)
+        }
+        val next = list.maxByOrNull { it.lastActiveAt }
+        if (next != null) {
+            applyActiveSession(next)
+            return next
+        }
+        clearActiveSession()
+        return null
+    }
+
     fun logout() {
-        token = null
-        user = null
-        store.remove("profiles_cache_raw")
-        store.remove("profiles_cache")
+        logoutCurrentAccount()
+    }
+
+    fun logoutAll() {
+        store.remove(KEY_SAVED_ACCOUNTS)
+        clearActiveSession()
     }
 
     fun login(username: String, password: String): JSONObject {
         val body = JSONObject().put("username", username).put("password", password)
         val data = request("POST", "$authBase/login", body, auth = false)
-        token = ProfileParser.optCleanString(data, "token").takeIf { it.isNotBlank() }
+        val newToken = ProfileParser.optCleanString(data, "token").takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("Login token missing")
-        user = data.optJSONObject("user")
+        val newUser = data.optJSONObject("user") ?: JSONObject().put("username", username)
+        val key = deriveAccountKey(newUser, username)
+
+        val list = readSavedAccountsMutable()
+        val existingIdx = list.indexOfFirst { it.key == key }
+        val existingCache = if (existingIdx >= 0) list[existingIdx].profilesCacheJson else "[]"
+        val account = SavedAccount(
+            key = key,
+            username = ProfileParser.optCleanString(newUser, "username").ifBlank { username.trim() },
+            email = ProfileParser.optCleanString(newUser, "email"),
+            displayName = ProfileParser.optCleanString(newUser, "name"),
+            token = newToken,
+            userJson = newUser.toString(),
+            profilesCacheJson = existingCache,
+            lastActiveAt = System.currentTimeMillis(),
+        )
+        if (existingIdx >= 0) {
+            list[existingIdx] = account
+        } else {
+            list += account
+        }
+        writeSavedAccounts(list)
+        applyActiveSession(account)
         return data
     }
 
@@ -98,7 +202,9 @@ class ApiClient(context: Context) {
             page++
             if (page > 100) break
         }
-        store.putString("profiles_cache_raw", rawRemotes.toString())
+        val rawStr = rawRemotes.toString()
+        store.putString("profiles_cache_raw", rawStr)
+        updateActiveAccountProfilesCache(rawStr)
         return parsed
     }
 
@@ -119,18 +225,12 @@ class ApiClient(context: Context) {
     )
 
     fun syncDataForProfile(profile: Profile): ProfileSyncBundle {
-        AppLog.log(appContext, "SYNC", "syncDataForProfile start profileId=${profile.id} name=${profile.name}")
         val cloudBundle = downloadProfileSyncData(profile.id)
-        val cookies = cloudBundle?.cookies ?: run {
-            val fallback = profile.rawObject().optJSONArray("cookies") ?: JSONArray()
-            AppLog.log(appContext, "COOKIES", "Cloud cookies unavailable; using metadata fallback count=${fallback.length()}")
-            fallback
-        }
+        val cookies = cloudBundle?.cookies ?: (profile.rawObject().optJSONArray("cookies") ?: JSONArray())
         val bookmarks = when {
             cloudBundle != null && cloudBundle.bookmarks.isNotEmpty() -> cloudBundle.bookmarks
             else -> BookmarkParser.fromMetadata(profile.rawObject())
         }
-        AppLog.log(appContext, "SYNC", "Sync bundle ready cookies=${cookies.length()} bookmarks=${bookmarks.size}")
         return ProfileSyncBundle(cookies, bookmarks, cloudBundle?.hasBookmarksFile == true)
     }
 
@@ -140,11 +240,7 @@ class ApiClient(context: Context) {
 
     fun downloadProfileSyncData(profileId: String): ProfileSyncBundle? {
         val authToken = token
-        AppLog.log(appContext, "COOKIES", "downloadProfileSyncData start profileId=$profileId tokenPresent=${!authToken.isNullOrBlank()}")
-        if (authToken.isNullOrBlank()) {
-            AppLog.log(appContext, "COOKIES", "downloadProfileSyncData stopped: token missing")
-            return null
-        }
+        if (authToken.isNullOrBlank()) return null
         val conn = (URL("$apiBase/api/profiles/${enc(profileId)}/sync").openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 20000
@@ -153,21 +249,13 @@ class ApiClient(context: Context) {
             setRequestProperty("Authorization", "Bearer $authToken")
         }
         try {
-            AppLog.log(appContext, "COOKIES", "Sync package request sent")
             val code = conn.responseCode
-            AppLog.log(appContext, "COOKIES", "Sync package response code=$code")
             if (code == 401) {
                 throw AuthExpiredException("Session expired (401). Please sign in again.")
             }
-            if (code == 404) {
-                AppLog.log(appContext, "COOKIES", "Sync package not found (404)")
+            if (code == 404 || code !in 200..299) {
                 return null
             }
-            if (code !in 200..299) {
-                AppLog.log(appContext, "COOKIES", "Sync package request failed code=$code")
-                return null
-            }
-            var scanned = 0
             var parsedCookies: JSONArray? = null
             var cookiesHandled = false
             var primaryBookmarks: List<BookmarkItem>? = null
@@ -176,45 +264,28 @@ class ApiClient(context: Context) {
             ZipInputStream(conn.inputStream).use { zip ->
                 var entry = zip.nextEntry
                 while (entry != null) {
-                    scanned++
                     val name = entry.name.replace('\\', '/')
-                    if (scanned <= 20) {
-                        AppLog.log(appContext, "COOKIES", "Zip entry $scanned: $name size=${entry.size}")
-                    }
                     when (name) {
                         "cookies.json", "Default/cookies.json" -> {
                             cookiesHandled = true
                             val bytes = readZipEntry(zip, 8 * 1024 * 1024)
-                            AppLog.log(appContext, "COOKIES", "cookies.json found entry=$name bytes=${bytes.size}")
                             val text = bytes.toString(StandardCharsets.UTF_8)
-                            val parsed = runCatching { JSONArray(text) }
-                            parsed.onSuccess {
-                                parsedCookies = it
-                                AppLog.log(appContext, "COOKIES", "cookies.json parsed count=${it.length()}")
-                            }
-                            parsed.onFailure {
-                                AppLog.log(appContext, "COOKIES", "cookies.json parse failed: ${it.javaClass.simpleName}: ${it.message}")
-                            }
+                            parsedCookies = runCatching { JSONArray(text) }.getOrNull()
                         }
                         "Bookmarks", "Default/Bookmarks" -> {
                             val bytes = readZipEntry(zip, 4 * 1024 * 1024)
                             primaryBookmarks = BookmarkParser.fromChromiumBytes(bytes)
-                            AppLog.log(appContext, "SYNC", "Bookmarks found entry=$name count=${primaryBookmarks?.size ?: 0}")
                         }
                         "Bookmarks.bak", "Default/Bookmarks.bak" -> {
                             if (primaryBookmarks == null) {
                                 val bytes = readZipEntry(zip, 4 * 1024 * 1024)
                                 backupBookmarks = BookmarkParser.fromChromiumBytes(bytes)
-                                AppLog.log(appContext, "SYNC", "Bookmarks.bak parsed entry=$name count=${backupBookmarks?.size ?: 0}")
                             }
                         }
                     }
                     if (cookiesHandled && primaryBookmarks != null) break
                     entry = zip.nextEntry
                 }
-            }
-            if (!cookiesHandled) {
-                AppLog.log(appContext, "COOKIES", "cookies.json not found in sync zip scanned=$scanned")
             }
             val finalBookmarks = primaryBookmarks ?: backupBookmarks ?: emptyList()
             return ProfileSyncBundle(
@@ -224,7 +295,6 @@ class ApiClient(context: Context) {
             )
         } finally {
             conn.disconnect()
-            AppLog.log(appContext, "COOKIES", "Sync package connection closed")
         }
     }
 
@@ -245,6 +315,103 @@ class ApiClient(context: Context) {
         val body = JSONObject().put("username", username.trim())
         request("DELETE", "$apiBase/api/profiles/${enc(profileId)}/share", body, auth = true)
         return true
+    }
+
+    private fun migrateLegacySessionIfNeeded() {
+        val existingRaw = store.getString(KEY_SAVED_ACCOUNTS)
+        val currentToken = store.getString("token").orEmpty()
+        if (!existingRaw.isNullOrBlank() || currentToken.isBlank()) return
+        val uObj = store.getString("user")?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+        val key = deriveAccountKey(uObj, "default")
+        val cache = store.getString("profiles_cache_raw") ?: store.getString("profiles_cache") ?: "[]"
+        val migrated = SavedAccount(
+            key = key,
+            username = ProfileParser.optCleanString(uObj, "username"),
+            email = ProfileParser.optCleanString(uObj, "email"),
+            displayName = ProfileParser.optCleanString(uObj, "name"),
+            token = currentToken,
+            userJson = uObj.toString(),
+            profilesCacheJson = cache,
+            lastActiveAt = System.currentTimeMillis(),
+        )
+        writeSavedAccounts(listOf(migrated))
+        store.putString(KEY_ACTIVE_ACCOUNT, key)
+    }
+
+    private fun deriveAccountKey(u: JSONObject, fallbackHandle: String): String {
+        val id = ProfileParser.optCleanString(u, "id").ifBlank { ProfileParser.optCleanString(u, "_id") }
+        val handle = ProfileParser.optCleanString(u, "username")
+            .ifBlank { ProfileParser.optCleanString(u, "email") }
+            .ifBlank { fallbackHandle.trim() }
+        return (if (id.isNotBlank()) "id:$id" else "user:$handle").lowercase(Locale.US)
+    }
+
+    private fun applyActiveSession(account: SavedAccount) {
+        token = account.token
+        user = runCatching { JSONObject(account.userJson) }.getOrNull()
+        store.putString(KEY_ACTIVE_ACCOUNT, account.key)
+        store.putString("profiles_cache_raw", account.profilesCacheJson.ifBlank { "[]" })
+    }
+
+    private fun clearActiveSession() {
+        token = null
+        user = null
+        store.remove(KEY_ACTIVE_ACCOUNT)
+        store.remove("profiles_cache_raw")
+        store.remove("profiles_cache")
+    }
+
+    private fun updateActiveAccountProfilesCache(rawProfilesJson: String) {
+        val activeKey = activeAccountKey() ?: return
+        val list = readSavedAccountsMutable()
+        val idx = list.indexOfFirst { it.key == activeKey }
+        if (idx >= 0) {
+            list[idx] = list[idx].copy(profilesCacheJson = rawProfilesJson, lastActiveAt = System.currentTimeMillis())
+            writeSavedAccounts(list)
+        }
+    }
+
+    private fun readSavedAccountsMutable(): MutableList<SavedAccount> {
+        val raw = store.getString(KEY_SAVED_ACCOUNTS) ?: return mutableListOf()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val out = mutableListOf<SavedAccount>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val t = o.optString("token")
+                val k = o.optString("key")
+                if (t.isBlank() || k.isBlank()) continue
+                out += SavedAccount(
+                    key = k,
+                    username = o.optString("username"),
+                    email = o.optString("email"),
+                    displayName = o.optString("displayName"),
+                    token = t,
+                    userJson = o.optString("userJson", "{}"),
+                    profilesCacheJson = o.optString("profilesCacheJson", "[]"),
+                    lastActiveAt = o.optLong("lastActiveAt", 0L),
+                )
+            }
+            out
+        }.getOrElse { mutableListOf() }
+    }
+
+    private fun writeSavedAccounts(list: List<SavedAccount>) {
+        val arr = JSONArray()
+        for (a in list) {
+            arr.put(
+                JSONObject()
+                    .put("key", a.key)
+                    .put("username", a.username)
+                    .put("email", a.email)
+                    .put("displayName", a.displayName)
+                    .put("token", a.token)
+                    .put("userJson", a.userJson)
+                    .put("profilesCacheJson", a.profilesCacheJson)
+                    .put("lastActiveAt", a.lastActiveAt),
+            )
+        }
+        store.putString(KEY_SAVED_ACCOUNTS, arr.toString())
     }
 
     private fun request(method: String, url: String, body: JSONObject?, auth: Boolean): JSONObject {
@@ -298,4 +465,9 @@ class ApiClient(context: Context) {
     }
 
     private fun enc(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
+
+    companion object {
+        private const val KEY_SAVED_ACCOUNTS = "saved_accounts_v1"
+        private const val KEY_ACTIVE_ACCOUNT = "active_account_key"
+    }
 }

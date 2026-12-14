@@ -17,13 +17,17 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 /**
- * Clean Apple-inspired Sign In & Registration screen on an iOS grouped light canvas.
+ * Clean Apple-inspired Sign In, Registration, and Saved Accounts screen on an iOS grouped canvas.
  */
 object AuthScreen {
 
     fun build(
         context: Context,
         initialRegister: Boolean,
+        savedAccounts: List<ApiClient.SavedAccount> = emptyList(),
+        canCancel: Boolean = false,
+        onCancel: (() -> Unit)? = null,
+        onSelectSavedAccount: ((ApiClient.SavedAccount) -> Unit)? = null,
         onSubmit: (
             registerMode: Boolean,
             username: String,
@@ -52,7 +56,22 @@ object AuthScreen {
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(context, 22), dp(context, 36), dp(context, 22), dp(context, 28))
+            setPadding(dp(context, 22), dp(context, if (canCancel) 14 else 36), dp(context, 22), dp(context, 28))
+        }
+
+        if (canCancel && onCancel != null) {
+            val topNav = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+            topNav.addView(
+                UiKit.text(context, "Cancel", 16f, UiKit.emerald, medium = true).apply {
+                    setPadding(dp(context, 4), dp(context, 8), dp(context, 12), dp(context, 8))
+                    setOnClickListener { onCancel() }
+                },
+            )
+            column.addView(topNav)
         }
 
         // App Icon Squircle Emblem
@@ -60,7 +79,7 @@ object AuthScreen {
             background = UiKit.emeraldHero(context, 18)
             elevation = UiKit.dpf(context, 4f)
             layoutParams = LinearLayout.LayoutParams(dp(context, 68), dp(context, 68)).apply {
-                topMargin = dp(context, 14)
+                topMargin = dp(context, if (canCancel) 6 else 14)
             }
             addView(
                 UiKit.text(context, "HS", 24f, Color.WHITE, bold = true).apply {
@@ -77,13 +96,17 @@ object AuthScreen {
 
         val titleTv = UiKit.text(
             context,
-            if (registerMode) "Create Account" else "HS Browser",
+            when {
+                canCancel -> "Add Account"
+                registerMode -> "Create Account"
+                else -> "HS Browser"
+            },
             28f,
             UiKit.ink,
             bold = true,
         ).apply {
             gravity = Gravity.CENTER
-            setPadding(0, dp(context, 18), 0, 0)
+            setPadding(0, dp(context, 16), 0, 0)
         }
         val subtitleTv = UiKit.text(
             context,
@@ -97,6 +120,58 @@ object AuthScreen {
         }
         column.addView(titleTv)
         column.addView(subtitleTv)
+
+        // Optional Quick-Switch Saved Accounts Card
+        if (savedAccounts.isNotEmpty() && onSelectSavedAccount != null && !canCancel) {
+            column.addView(
+                UiKit.text(context, "SAVED ACCOUNTS", 12f, UiKit.muted, medium = true).apply {
+                    letterSpacing = 0.04f
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    setPadding(dp(context, 12), dp(context, 22), 0, dp(context, 8))
+                },
+            )
+            val accCard = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                background = UiKit.groupedCard(context, 16)
+                elevation = UiKit.dpf(context, 1f)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+            savedAccounts.forEachIndexed { idx, acc ->
+                if (idx > 0) accCard.addView(UiKit.insetDividerView(context, 62))
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(context, 14), dp(context, 11), dp(context, 14), dp(context, 11))
+                    UiKit.attachPressScale(this)
+                    setOnClickListener { onSelectSavedAccount(acc) }
+                }
+                row.addView(
+                    FrameLayout(context).apply {
+                        background = UiKit.emeraldHero(context, 18)
+                        layoutParams = LinearLayout.LayoutParams(dp(context, 36), dp(context, 36))
+                        addView(UiKit.text(context, acc.initial, 14f, Color.WHITE, bold = true).apply {
+                            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+                        })
+                    },
+                )
+                row.addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(context, 12), 0, dp(context, 8), 0)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    addView(UiKit.text(context, acc.label, 15f, UiKit.ink, medium = true))
+                    if (acc.handle.isNotBlank()) {
+                        addView(UiKit.text(context, acc.handle, 12f, UiKit.muted).apply {
+                            setPadding(0, dp(context, 2), 0, 0)
+                        })
+                    }
+                })
+                row.addView(ImageView(context).apply {
+                    setImageDrawable(UiKit.vectorIcon(context, UiKit.IconKind.CHEVRON_RIGHT, UiKit.subtleText, 15))
+                })
+                accCard.addView(row)
+            }
+            column.addView(accCard)
+        }
 
         // iOS Segmented Control
         lateinit var emailRow: View
@@ -112,7 +187,11 @@ object AuthScreen {
         ) { idx ->
             registerMode = idx == 1
             errorBanner.visibility = View.GONE
-            titleTv.text = if (registerMode) "Create Account" else "HS Browser"
+            titleTv.text = when {
+                canCancel && !registerMode -> "Add Account"
+                registerMode -> "Create Account"
+                else -> "HS Browser"
+            }
             subtitleTv.text = if (registerMode) {
                 "Sync your desktop profiles cleanly on mobile."
             } else {
@@ -125,7 +204,7 @@ object AuthScreen {
             if (registerMode) UiKit.animateIn(emailRow, 0, 6)
         }.apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 38)).apply {
-                topMargin = dp(context, 26)
+                topMargin = dp(context, 22)
                 bottomMargin = dp(context, 16)
             }
         }
@@ -193,7 +272,6 @@ object AuthScreen {
         }
         column.addView(actionBtn)
 
-        // Push subtle footnote softly down
         column.addView(
             View(context).apply {
                 layoutParams = LinearLayout.LayoutParams(1, 0, 1f).apply {

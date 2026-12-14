@@ -868,6 +868,86 @@ object ProfileSheets {
         dialog.show()
     }
 
+    fun showAccountsSheet(
+        context: Context,
+        accounts: List<ApiClient.SavedAccount>,
+        activeKey: String?,
+        onSwitch: (ApiClient.SavedAccount) -> Unit,
+        onRemove: (ApiClient.SavedAccount) -> Unit,
+        onAddAccount: () -> Unit,
+    ) {
+        val (dialog, container) = createBottomSheet(
+            context,
+            "Switch Account",
+            "Signed-in HS Browser accounts on this device",
+        )
+        val group = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = UiKit.groupedCard(context, 14)
+        }
+
+        accounts.forEachIndexed { idx, acc ->
+            if (idx > 0) group.addView(UiKit.insetDividerView(context, 62))
+            val isActive = acc.key == activeKey
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(context, 14), dp(context, 11), dp(context, 12), dp(context, 11))
+                UiKit.attachPressScale(this)
+                setOnClickListener {
+                    dialog.dismiss()
+                    if (!isActive) onSwitch(acc)
+                }
+            }
+            row.addView(
+                FrameLayout(context).apply {
+                    background = if (isActive) UiKit.emeraldHero(context, 18) else UiKit.rounded(context, UiKit.fieldFill, Color.TRANSPARENT, 18, 0)
+                    layoutParams = LinearLayout.LayoutParams(dp(context, 36), dp(context, 36))
+                    addView(
+                        UiKit.text(context, acc.initial, 14f, if (isActive) Color.WHITE else UiKit.ink, bold = true).apply {
+                            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+                        },
+                    )
+                },
+            )
+            row.addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(context, 12), 0, dp(context, 8), 0)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addView(UiKit.text(context, acc.label, 15f, UiKit.ink, bold = isActive, medium = !isActive))
+                if (acc.handle.isNotBlank()) {
+                    addView(UiKit.text(context, acc.handle, 12f, UiKit.muted).apply {
+                        setPadding(0, dp(context, 2), 0, 0)
+                    })
+                }
+            })
+            if (isActive) {
+                row.addView(UiKit.badge(context, "Active", UiKit.emerald, UiKit.emeraldTint))
+            } else {
+                row.addView(
+                    UiKit.iconCircleButton(context, UiKit.IconKind.CLOSE, UiKit.rose, UiKit.roseTint, Color.TRANSPARENT, 28, 12) {
+                        dialog.dismiss()
+                        onRemove(acc)
+                    },
+                )
+            }
+            group.addView(row)
+        }
+        container.addView(group)
+
+        val addBtn = UiKit.primaryButton(context, "+ Add Account").apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 48)).apply {
+                topMargin = dp(context, 14)
+            }
+            setOnClickListener {
+                dialog.dismiss()
+                onAddAccount()
+            }
+        }
+        container.addView(addBtn)
+        dialog.show()
+    }
+
     private fun createBottomSheet(context: Context, title: String, subtitle: String): Pair<Dialog, LinearLayout> {
         val dialog = Dialog(context).apply {
             requestWindowFeature(Window.FEATURE_NO_TITLE)

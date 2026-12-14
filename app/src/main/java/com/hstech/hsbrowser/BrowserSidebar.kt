@@ -94,7 +94,6 @@ class BrowserSidebar(
     private val onNavigateBookmark: (BookmarkItem) -> Unit,
     private val onRefreshCloudSync: () -> Unit,
     private val onOpenStartUrl: () -> Unit,
-    private val onOpenLogs: () -> Unit,
 ) {
     private enum class DrawerTab { CONTROLS, COOKIES, BOOKMARKS, INFO }
 
@@ -464,11 +463,6 @@ class BrowserSidebar(
         actionsCard.addView(actionRow(UiKit.IconKind.SYNC, UiKit.sky, "Re-Sync Cookies & Bookmarks") {
             close()
             onRefreshCloudSync()
-        })
-        actionsCard.addView(UiKit.insetDividerView(context, 56))
-        actionsCard.addView(actionRow(UiKit.IconKind.BELL, UiKit.violet, "Launch Logs") {
-            close()
-            onOpenLogs()
         })
         col.addView(actionsCard)
 

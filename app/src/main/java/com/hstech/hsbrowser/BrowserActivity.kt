@@ -2,14 +2,14 @@ package com.hstech.hsbrowser
 
 import android.Manifest
 import android.app.AlertDialog
+import android.app.Dialog
 import android.app.DownloadManager
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -23,6 +23,8 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.webkit.MimeTypeMap
 import android.widget.EditText
@@ -60,9 +62,24 @@ import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
 
 class BrowserActivity : AppCompatActivity() {
+    private data class BrowserTab(
+        val id: Long,
+        val session: GeckoSession,
+        var title: String = "New Tab",
+        var url: String = "",
+        var canGoBack: Boolean = false,
+        var canGoForward: Boolean = false,
+        var progress: Int = 0,
+    )
+
     private lateinit var profile: Profile
     private lateinit var geckoView: GeckoView
     private var session: GeckoSession? = null
+    private val tabs = mutableListOf<BrowserTab>()
+    private var activeTabIndex: Int = -1
+    private var nextTabSeq: Long = 1L
+    private var bridgeExtension: WebExtension? = null
+    private var activeRuntime: GeckoRuntime? = null
 
     private lateinit var urlBox: EditText
     private lateinit var progress: ProgressBar
@@ -70,6 +87,10 @@ class BrowserActivity : AppCompatActivity() {
     private lateinit var subtitleText: TextView
     private lateinit var statusPill: TextView
     private lateinit var viewModePill: TextView
+    private lateinit var tabCountText: TextView
+    private lateinit var tabCountBtn: FrameLayout
+    private lateinit var tabStripScroll: HorizontalScrollView
+    private lateinit var tabStripRow: LinearLayout
     private lateinit var backNavBtn: FrameLayout
     private lateinit var forwardNavBtn: FrameLayout
     private lateinit var bookmarksBarScroll: HorizontalScrollView
@@ -179,12 +200,11 @@ class BrowserActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (::sidebar.isInitialized && sidebar.isOpen) {
-                    sidebar.close()
-                } else if (canGoBack && session != null) {
-                    session?.goBack()
-                } else {
-                    confirmCloseSession()
+                when {
+                    ::sidebar.isInitialized && sidebar.isOpen -> sidebar.close()
+                    canGoBack && session != null -> session?.goBack()
+                    tabs.size > 1 && activeTabIndex in tabs.indices -> closeTab(activeTabIndex)
+                    else -> confirmCloseSession()
                 }
             }
         })
@@ -272,20 +292,38 @@ class BrowserActivity : AppCompatActivity() {
 
         viewModePill = UiKit.badge(this, "Mobile", UiKit.emerald, UiKit.emeraldTint, 100).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)).apply {
-                rightMargin = dp(6)
+                rightMargin = dp(5)
             }
             UiKit.attachPressScale(this)
             setOnClickListener {
                 applyViewportMode(!tweaksState.desktopView)
             }
         }
-        val reloadBtn = UiKit.iconCircleButton(this, UiKit.IconKind.RELOAD, UiKit.emerald, UiKit.emeraldTint, Color.TRANSPARENT, 32, 15) {
+        tabCountText = TextView(this).apply {
+            text = "1"
+            textSize = 11.5f
+            setTextColor(UiKit.ink)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER)
+        }
+        tabCountBtn = FrameLayout(this).apply {
+            background = UiKit.rounded(this@BrowserActivity, UiKit.fieldFill, UiKit.inkSoft, 7, 1)
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply {
+                rightMargin = dp(5)
+            }
+            addView(tabCountText)
+            UiKit.attachPressScale(this)
+            setOnClickListener { showTabsSheet() }
+        }
+        val reloadBtn = UiKit.iconCircleButton(this, UiKit.IconKind.RELOAD, UiKit.emerald, UiKit.emeraldTint, Color.TRANSPARENT, 30, 14) {
             session?.reload()
         }
-        val closeBtn = UiKit.iconCircleButton(this, UiKit.IconKind.CLOSE, UiKit.rose, UiKit.roseTint, Color.TRANSPARENT, 32, 14) {
+        val closeBtn = UiKit.iconCircleButton(this, UiKit.IconKind.CLOSE, UiKit.rose, UiKit.roseTint, Color.TRANSPARENT, 30, 13) {
             confirmCloseSession()
         }.apply {
-            (layoutParams as LinearLayout.LayoutParams).leftMargin = dp(6)
+            (layoutParams as LinearLayout.LayoutParams).leftMargin = dp(5)
         }
 
         navRow.addView(menuBtn)
@@ -293,6 +331,7 @@ class BrowserActivity : AppCompatActivity() {
         navRow.addView(forwardNavBtn)
         navRow.addView(titleCol)
         navRow.addView(viewModePill)
+        navRow.addView(tabCountBtn)
         navRow.addView(reloadBtn)
         navRow.addView(closeBtn)
         topBar.addView(navRow)
@@ -330,6 +369,19 @@ class BrowserActivity : AppCompatActivity() {
         urlRow.addView(urlBox)
         urlRow.addView(statusPill)
         topBar.addView(urlRow)
+
+        // Chrome-style Horizontal Multi-Tab Strip
+        tabStripRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        tabStripScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(0, dp(7), 0, 0)
+            addView(tabStripRow)
+        }
+        topBar.addView(tabStripScroll)
+        renderTabStrip()
 
         bookmarksBarRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -390,10 +442,6 @@ class BrowserActivity : AppCompatActivity() {
                 topMargin = dp(10)
             }
         })
-        loadingCard.addView(UiKit.softButton(this, "View Launch Logs").apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)).apply { topMargin = dp(16) }
-            setOnClickListener { showLogsDialog() }
-        })
         loadingOverlay.addView(loadingCard)
         browserWrap.addView(loadingOverlay)
         root.addView(browserWrap)
@@ -418,7 +466,6 @@ class BrowserActivity : AppCompatActivity() {
             onNavigateBookmark = { bk -> loadUrl(bk.url) },
             onRefreshCloudSync = { refreshCloudSync() },
             onOpenStartUrl = { loadUrl(profile.startUrl) },
-            onOpenLogs = { showLogsDialog() },
         )
 
         outerRoot.addView(root)
@@ -582,11 +629,8 @@ class BrowserActivity : AppCompatActivity() {
         )
     }
 
-    private fun openSessionAndInstallBridge(runtime: GeckoRuntime, resolved: Profile, cookies: JSONArray) {
-        // Use standard firefox-default cookie context for reliable WebExtension cookies.set delivery;
-        // cross-profile isolation is enforced above via StorageController.clearData on profile switches.
-        // Start in Mobile view by default; user can switch to Desktop view anytime from the top pill or sidebar.
-        val settingsBuilder = GeckoSessionSettings.Builder()
+    private fun buildSessionSettings(): GeckoSessionSettings {
+        val builder = GeckoSessionSettings.Builder()
             .userAgentMode(GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
             .allowJavascript(tweaksState.allowJavascript)
             .useTrackingProtection(tweaksState.trackingProtection)
@@ -598,19 +642,32 @@ class BrowserActivity : AppCompatActivity() {
                 },
             )
         if (!tweaksState.forceMobileUa) {
-            settingsBuilder.userAgentOverride(resolved.userAgent)
+            builder.userAgentOverride(profile.userAgent)
         }
-        val settings = settingsBuilder.build()
+        return builder.build()
+    }
 
+    private fun openSessionAndInstallBridge(runtime: GeckoRuntime, resolved: Profile, cookies: JSONArray) {
+        // Use standard firefox-default cookie context for reliable WebExtension cookies.set delivery;
+        // cross-profile isolation is enforced above via StorageController.clearData on profile switches.
+        // Start in Mobile view by default; user can switch to Desktop view anytime from the top pill or sidebar.
+        activeRuntime = runtime
         updateViewModePill()
 
-        val geckoSession = GeckoSession(settings)
-        session = geckoSession
-        attachDelegates(geckoSession, resolved)
+        val initialSession = GeckoSession(buildSessionSettings())
+        val initialTab = BrowserTab(
+            id = nextTabSeq++,
+            session = initialSession,
+            title = profile.name,
+            url = profile.startUrl,
+        )
+        tabs.clear()
+        tabs += initialTab
+        attachDelegates(initialTab, resolved)
+        switchToTab(0)
 
-        geckoView.setSession(geckoSession)
-        geckoSession.open(runtime)
-        geckoSession.loadUri("about:blank")
+        initialSession.open(runtime)
+        initialSession.loadUri("about:blank")
 
         val statusMsg = if (cookies.length() > 0) "Applying ${cookies.length()} cookies..." else "Applying fingerprint..."
         showLoading(statusMsg)
@@ -621,7 +678,314 @@ class BrowserActivity : AppCompatActivity() {
         installBridgeExtension(runtime)
     }
 
-    private fun attachDelegates(geckoSession: GeckoSession, resolved: Profile) {
+    private fun defaultNewTabUrl(): String =
+        if (profile.startUrl.isNotBlank() && !profile.startUrl.startsWith("about:")) "https://www.google.com" else "https://www.google.com"
+
+    private fun openNewTab(initialUrl: String = defaultNewTabUrl()) {
+        val runtime = activeRuntime ?: createOrGetRuntime(profile).also { activeRuntime = it }
+        val newSession = GeckoSession(buildSessionSettings())
+        val newTab = BrowserTab(
+            id = nextTabSeq++,
+            session = newSession,
+            title = deriveTabTitle(initialUrl),
+            url = initialUrl,
+        )
+        attachDelegates(newTab, profile)
+        bridgeExtension?.let { ext ->
+            newSession.webExtensionController.setMessageDelegate(ext, cookieMessageDelegate, "hscookies")
+        }
+        tabs += newTab
+        switchToTab(tabs.lastIndex)
+        newSession.open(runtime)
+        loadUrlInTab(newTab, initialUrl)
+        log("TABS", "Opened new tab id=${newTab.id} totalTabs=${tabs.size}")
+    }
+
+    private fun switchToTab(index: Int) {
+        val target = tabs.getOrNull(index) ?: return
+        activeTabIndex = index
+        session = target.session
+        runCatching {
+            val currentAttached = geckoView.session
+            if (currentAttached != null && currentAttached !== target.session) {
+                geckoView.releaseSession()
+            }
+            if (geckoView.session !== target.session) {
+                geckoView.setSession(target.session)
+            }
+        }.onFailure { err ->
+            log("TABS", "Switch tab failed: ${err.message}")
+        }
+        canGoBack = target.canGoBack
+        canGoForward = target.canGoForward
+        updateHistoryButtons()
+        subtitleText.text = target.title.ifBlank { "${profile.tzLabel} • ${profile.language}" }
+        if (target.url.isNotBlank() && !target.url.startsWith("javascript:") && target.url != "about:blank") {
+            urlBox.setText(target.url)
+        }
+        progress.progress = target.progress
+        renderTabStrip()
+        updateTabCounter()
+    }
+
+    private fun closeTab(index: Int) {
+        if (index !in tabs.indices) return
+        if (tabs.size <= 1) {
+            confirmCloseSession()
+            return
+        }
+        val wasActive = index == activeTabIndex
+        val closing = tabs.removeAt(index)
+        val nextIdx = when {
+            wasActive -> index.coerceAtMost(tabs.lastIndex)
+            index < activeTabIndex -> (activeTabIndex - 1).coerceAtLeast(0)
+            else -> activeTabIndex.coerceAtMost(tabs.lastIndex)
+        }
+        // Switch away (calls releaseSession) BEFORE closing the old GeckoSession
+        switchToTab(nextIdx)
+        runCatching { closing.session.close() }
+        log("TABS", "Closed tab id=${closing.id} remainingTabs=${tabs.size}")
+    }
+
+    private fun updateTabCounter() {
+        if (::tabCountText.isInitialized) {
+            tabCountText.text = tabs.size.coerceAtLeast(1).toString()
+        }
+    }
+
+    private fun deriveTabTitle(url: String?, fallback: String = "New Tab"): String {
+        val clean = url?.trim().orEmpty()
+        if (clean.isBlank() || clean == "about:blank") return fallback
+        val host = runCatching { Uri.parse(clean).host.orEmpty().removePrefix("www.") }.getOrElse { "" }
+        return host.ifBlank { fallback }
+    }
+
+    private fun renderTabStrip() {
+        if (!::tabStripRow.isInitialized) return
+        tabStripRow.removeAllViews()
+        tabs.forEachIndexed { idx, tab ->
+            val selected = idx == activeTabIndex
+            val pill = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = UiKit.rounded(
+                    this@BrowserActivity,
+                    if (selected) UiKit.cardBg else UiKit.fieldFill,
+                    if (selected) UiKit.emerald else Color.TRANSPARENT,
+                    100,
+                    if (selected) 1 else 0,
+                )
+                setPadding(dp(10), dp(4), dp(6), dp(4))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)).apply {
+                    rightMargin = dp(6)
+                }
+                UiKit.attachPressScale(this)
+                setOnClickListener { switchToTab(idx) }
+            }
+            if (selected) {
+                pill.addView(
+                    View(this).apply {
+                        background = UiKit.rounded(this@BrowserActivity, UiKit.emerald, Color.TRANSPARENT, 4, 0)
+                        layoutParams = LinearLayout.LayoutParams(dp(6), dp(6)).apply { rightMargin = dp(6) }
+                    },
+                )
+            }
+            val label = tab.title.ifBlank { deriveTabTitle(tab.url) }
+            pill.addView(
+                UiKit.text(
+                    this,
+                    label,
+                    11.5f,
+                    if (selected) UiKit.ink else UiKit.inkSoft,
+                    bold = selected,
+                    medium = !selected,
+                ).apply {
+                    maxLines = 1
+                    maxWidth = dp(128)
+                    ellipsize = TextUtils.TruncateAt.END
+                },
+            )
+            if (tabs.size > 1) {
+                val closeChip = FrameLayout(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { leftMargin = dp(3) }
+                    addView(
+                        ImageView(this@BrowserActivity).apply {
+                            setImageDrawable(UiKit.vectorIcon(this@BrowserActivity, UiKit.IconKind.CLOSE, if (selected) UiKit.ink else UiKit.muted, 10))
+                            layoutParams = FrameLayout.LayoutParams(dp(10), dp(10), Gravity.CENTER)
+                        },
+                    )
+                    setOnClickListener { closeTab(idx) }
+                }
+                pill.addView(closeChip)
+            } else {
+                pill.setPadding(dp(10), dp(4), dp(11), dp(4))
+            }
+            tabStripRow.addView(pill)
+        }
+
+        // Trailing "+ New Tab" pill
+        val addPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = UiKit.rounded(this@BrowserActivity, UiKit.emeraldTint, Color.TRANSPARENT, 100, 0)
+            setPadding(dp(9), dp(4), dp(10), dp(4))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28))
+            UiKit.attachPressScale(this)
+            setOnClickListener { openNewTab() }
+            addView(
+                ImageView(this@BrowserActivity).apply {
+                    setImageDrawable(UiKit.vectorIcon(this@BrowserActivity, UiKit.IconKind.PLUS, UiKit.emerald, 12))
+                    layoutParams = LinearLayout.LayoutParams(dp(12), dp(12)).apply { rightMargin = dp(3) }
+                },
+            )
+            addView(UiKit.text(this@BrowserActivity, "New", 11.5f, UiKit.emerald, bold = true))
+        }
+        tabStripRow.addView(addPill)
+    }
+
+    private fun showTabsSheet() {
+        val dialog = Dialog(this).apply { requestWindowFeature(Window.FEATURE_NO_TITLE) }
+        val sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = UiKit.rounded(this@BrowserActivity, UiKit.bgCanvas, Color.argb(18, 0, 0, 0), 24, 1)
+            setPadding(dp(18), dp(10), dp(18), dp(24))
+        }
+        sheet.addView(
+            View(this).apply {
+                background = UiKit.rounded(this@BrowserActivity, UiKit.subtleText, Color.TRANSPARENT, 3, 0)
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(4)).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    bottomMargin = dp(14)
+                }
+            },
+        )
+        sheet.addView(UiKit.text(this, "Open Tabs (${tabs.size})", 19f, UiKit.ink, bold = true))
+        sheet.addView(
+            UiKit.text(this, "All tabs share ${profile.name}'s cookies, proxy & fingerprint.", 12.5f, UiKit.muted).apply {
+                setPadding(0, dp(3), 0, dp(14))
+            },
+        )
+
+        val listCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = UiKit.groupedCard(this@BrowserActivity, 14)
+        }
+        tabs.forEachIndexed { idx, tab ->
+            if (idx > 0) listCard.addView(UiKit.insetDividerView(this, 56))
+            val isActive = idx == activeTabIndex
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(11), dp(12), dp(11))
+                UiKit.attachPressScale(this)
+                setOnClickListener {
+                    dialog.dismiss()
+                    switchToTab(idx)
+                }
+            }
+            row.addView(
+                FrameLayout(this).apply {
+                    background = UiKit.rounded(
+                        this@BrowserActivity,
+                        if (isActive) UiKit.emerald else UiKit.fieldFill,
+                        Color.TRANSPARENT,
+                        9,
+                        0,
+                    )
+                    layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+                    addView(
+                        UiKit.text(this@BrowserActivity, "${idx + 1}", 12.5f, if (isActive) Color.WHITE else UiKit.ink, bold = true).apply {
+                            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+                        },
+                    )
+                },
+            )
+            row.addView(
+                LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(12), 0, dp(8), 0)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    addView(
+                        UiKit.text(this@BrowserActivity, tab.title.ifBlank { deriveTabTitle(tab.url) }, 14.5f, UiKit.ink, bold = isActive, medium = !isActive).apply {
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                        },
+                    )
+                    addView(
+                        UiKit.text(this@BrowserActivity, tab.url.ifBlank { "about:blank" }, 11.5f, UiKit.muted).apply {
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                            setPadding(0, dp(2), 0, 0)
+                        },
+                    )
+                },
+            )
+            if (isActive) {
+                row.addView(
+                    UiKit.badge(this, "Active", UiKit.emerald, UiKit.emeraldTint).apply {
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            rightMargin = if (tabs.size > 1) dp(6) else 0
+                        }
+                    },
+                )
+            }
+            if (tabs.size > 1) {
+                row.addView(
+                    UiKit.iconCircleButton(this, UiKit.IconKind.CLOSE, UiKit.rose, UiKit.roseTint, Color.TRANSPARENT, 28, 12) {
+                        dialog.dismiss()
+                        closeTab(idx)
+                    },
+                )
+            }
+            listCard.addView(row)
+        }
+        val listScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            addView(listCard)
+        }
+        sheet.addView(listScroll)
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(14), 0, 0)
+        }
+        btnRow.addView(
+            UiKit.primaryButton(this, "+ New Tab").apply {
+                minHeight = dp(46)
+                layoutParams = LinearLayout.LayoutParams(0, dp(46), 1.15f)
+                setOnClickListener {
+                    dialog.dismiss()
+                    openNewTab()
+                }
+            },
+        )
+        btnRow.addView(
+            UiKit.softButton(this, "Start URL", UiKit.ink, UiKit.cardBg).apply {
+                minHeight = dp(46)
+                layoutParams = LinearLayout.LayoutParams(0, dp(46), 0.85f).apply { leftMargin = dp(8) }
+                setOnClickListener {
+                    dialog.dismiss()
+                    openNewTab(profile.startUrl.ifBlank { "https://www.google.com" })
+                }
+            },
+        )
+        sheet.addView(btnRow)
+
+        dialog.setContentView(sheet)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setGravity(Gravity.BOTTOM)
+            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
+            attributes = attributes.apply { dimAmount = 0.36f }
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        }
+        UiKit.animateIn(sheet, 0, 20)
+        dialog.show()
+    }
+
+    private fun attachDelegates(tab: BrowserTab, resolved: Profile) {
+        val geckoSession = tab.session
         geckoSession.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLocationChange(
                 session: GeckoSession,
@@ -629,26 +993,51 @@ class BrowserActivity : AppCompatActivity() {
                 perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>,
                 hasUserGesture: Boolean,
             ) {
-                log("NAV", "Location changed url=${AppLog.redactUrl(url)} userGesture=$hasUserGesture")
+                log("NAV", "Location changed tab=${tab.id} url=${AppLog.redactUrl(url)} userGesture=$hasUserGesture")
                 if (!url.isNullOrBlank() && !url.startsWith("javascript:") && url != "about:blank") {
-                    urlBox.setText(url)
+                    tab.url = url
+                    if (tab.title.isBlank() || tab.title == "New Tab" || tab.title == profile.name) {
+                        tab.title = deriveTabTitle(url, tab.title)
+                    }
+                    if (tabs.getOrNull(activeTabIndex)?.id == tab.id) {
+                        urlBox.setText(url)
+                    }
+                    renderTabStrip()
                 }
             }
 
             override fun onCanGoBack(session: GeckoSession, canGoBackValue: Boolean) {
-                canGoBack = canGoBackValue
-                updateHistoryButtons()
+                tab.canGoBack = canGoBackValue
+                if (tabs.getOrNull(activeTabIndex)?.id == tab.id) {
+                    canGoBack = canGoBackValue
+                    updateHistoryButtons()
+                }
             }
 
             override fun onCanGoForward(session: GeckoSession, canGoForwardValue: Boolean) {
-                canGoForward = canGoForwardValue
-                updateHistoryButtons()
+                tab.canGoForward = canGoForwardValue
+                if (tabs.getOrNull(activeTabIndex)?.id == tab.id) {
+                    canGoForward = canGoForwardValue
+                    updateHistoryButtons()
+                }
             }
 
             override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
-                log("NAV", "New session requested uri=${AppLog.redactUrl(uri)}; loading in active tab")
-                if (uri.isNotBlank()) session.loadUri(uri)
-                return null
+                log("NAV", "Opening new tab from link/window.open uri=${AppLog.redactUrl(uri)}")
+                val newSession = GeckoSession(buildSessionSettings())
+                val newTab = BrowserTab(
+                    id = nextTabSeq++,
+                    session = newSession,
+                    title = deriveTabTitle(uri),
+                    url = if (uri == "about:blank") "" else uri,
+                )
+                attachDelegates(newTab, resolved)
+                bridgeExtension?.let { ext ->
+                    newSession.webExtensionController.setMessageDelegate(ext, cookieMessageDelegate, "hscookies")
+                }
+                tabs += newTab
+                switchToTab(tabs.lastIndex)
+                return GeckoResult.fromValue(newSession)
             }
 
             override fun onLoadError(session: GeckoSession, uri: String?, error: WebRequestError): GeckoResult<String>? {
@@ -660,7 +1049,11 @@ class BrowserActivity : AppCompatActivity() {
         geckoSession.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(session: GeckoSession, title: String?) {
                 if (!title.isNullOrBlank() && title != "about:blank") {
-                    subtitleText.text = title
+                    tab.title = title
+                    if (tabs.getOrNull(activeTabIndex)?.id == tab.id) {
+                        subtitleText.text = title
+                    }
+                    renderTabStrip()
                 }
             }
 
@@ -669,26 +1062,32 @@ class BrowserActivity : AppCompatActivity() {
             }
 
             override fun onCrash(session: GeckoSession) {
-                log("BROWSER", "Gecko content process crashed")
+                log("BROWSER", "Gecko content process crashed tab=${tab.id}")
                 hideLoading()
             }
 
             override fun onKill(session: GeckoSession) {
-                log("BROWSER", "Gecko content process killed")
+                log("BROWSER", "Gecko content process killed tab=${tab.id}")
                 hideLoading()
             }
         }
 
         geckoSession.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
-                log("NAV", "Page start url=${AppLog.redactUrl(url)}")
-                progress.progress = 12
+                log("NAV", "Page start tab=${tab.id} url=${AppLog.redactUrl(url)}")
+                tab.progress = 12
+                if (tabs.getOrNull(activeTabIndex)?.id == tab.id) {
+                    progress.progress = 12
+                }
                 if (!fpRegistered && startLoaded) injectFallbackFingerprint(session)
             }
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {
-                log("NAV", "Page stop success=$success startLoaded=$startLoaded")
-                progress.progress = 100
+                log("NAV", "Page stop tab=${tab.id} success=$success startLoaded=$startLoaded")
+                tab.progress = 100
+                if (tabs.getOrNull(activeTabIndex)?.id == tab.id) {
+                    progress.progress = 100
+                }
                 if (startLoaded) {
                     hideLoading()
                     requestLiveCookies()
@@ -697,7 +1096,10 @@ class BrowserActivity : AppCompatActivity() {
             }
 
             override fun onProgressChange(session: GeckoSession, progressValue: Int) {
-                progress.progress = progressValue
+                tab.progress = progressValue
+                if (tabs.getOrNull(activeTabIndex)?.id == tab.id) {
+                    progress.progress = progressValue
+                }
             }
         }
 
@@ -1123,9 +1525,12 @@ class BrowserActivity : AppCompatActivity() {
             { extension: WebExtension? ->
                 log("EXT", "Bridge ready extensionPresent=${extension != null} storedPortPresent=${cookiePort != null}")
                 if (extension != null) {
+                    bridgeExtension = extension
                     prefs.edit().putString("ext_ver", targetVersion).apply()
                     extension.setMessageDelegate(cookieMessageDelegate, "hscookies")
-                    session?.webExtensionController?.setMessageDelegate(extension, cookieMessageDelegate, "hscookies")
+                    for (t in tabs) {
+                        t.session.webExtensionController.setMessageDelegate(extension, cookieMessageDelegate, "hscookies")
+                    }
                     pushSessionViaPort()
                 } else {
                     log("EXT", "Extension null; opening startUrl")
@@ -1188,10 +1593,13 @@ class BrowserActivity : AppCompatActivity() {
 
     private fun applyViewportMode(desktop: Boolean) {
         tweaksState.desktopView = desktop
-        session?.settings?.viewportMode = if (desktop) {
+        val mode = if (desktop) {
             GeckoSessionSettings.VIEWPORT_MODE_DESKTOP
         } else {
             GeckoSessionSettings.VIEWPORT_MODE_MOBILE
+        }
+        for (t in tabs) {
+            t.session.settings.viewportMode = mode
         }
         updateViewModePill()
         sidebar.refreshHeaderBadges()
@@ -1202,9 +1610,11 @@ class BrowserActivity : AppCompatActivity() {
 
     private fun applyMobileUa(forceMobile: Boolean) {
         tweaksState.forceMobileUa = forceMobile
-        session?.settings?.apply {
-            userAgentMode = GeckoSessionSettings.USER_AGENT_MODE_MOBILE
-            userAgentOverride = if (forceMobile) null else profile.userAgent
+        for (t in tabs) {
+            t.session.settings.apply {
+                userAgentMode = GeckoSessionSettings.USER_AGENT_MODE_MOBILE
+                userAgentOverride = if (forceMobile) null else profile.userAgent
+            }
         }
         log("VIEW", "Mobile UA override=$forceMobile")
         pushFingerprintUpdate()
@@ -1213,9 +1623,11 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     private fun applyLiveTweaks(reloadPage: Boolean) {
-        session?.settings?.apply {
-            allowJavascript = tweaksState.allowJavascript
-            useTrackingProtection = tweaksState.trackingProtection
+        for (t in tabs) {
+            t.session.settings.apply {
+                allowJavascript = tweaksState.allowJavascript
+                useTrackingProtection = tweaksState.trackingProtection
+            }
         }
         log(
             "TWEAK",
@@ -1455,6 +1867,11 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     private fun loadUrl(input: String) {
+        val target = tabs.getOrNull(activeTabIndex)
+        loadUrlInTab(target, input)
+    }
+
+    private fun loadUrlInTab(tab: BrowserTab?, input: String) {
         val clean = input.trim()
         if (clean.isBlank()) return
         val url = when {
@@ -1462,8 +1879,17 @@ class BrowserActivity : AppCompatActivity() {
             clean.contains(".") && !clean.contains(" ") -> "https://$clean"
             else -> "https://www.google.com/search?q=" + URLEncoder.encode(clean, StandardCharsets.UTF_8.name())
         }
-        urlBox.setText(url)
-        session?.loadUri(url)
+        if (tab != null) {
+            tab.url = url
+            if (tabs.getOrNull(activeTabIndex)?.id == tab.id) {
+                urlBox.setText(url)
+            }
+            tab.session.loadUri(url)
+            renderTabStrip()
+        } else {
+            urlBox.setText(url)
+            session?.loadUri(url)
+        }
     }
 
     private fun injectFallbackFingerprint(geckoSession: GeckoSession) {
@@ -1615,29 +2041,6 @@ class BrowserActivity : AppCompatActivity() {
         }
     }
 
-    private fun showLogsDialog() {
-        val logText = TextView(this).apply {
-            text = AppLog.read(this@BrowserActivity)
-            textSize = 11f
-            setTextColor(UiKit.ink)
-            typeface = Typeface.MONOSPACE
-            setTextIsSelectable(true)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-        }
-        val scroll = ScrollView(this).apply { addView(logText) }
-        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
-        AlertDialog.Builder(this)
-            .setTitle("Launch logs")
-            .setView(scroll)
-            .setPositiveButton("Copy") { _, _ ->
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("HS Browser logs", logText.text.toString()))
-            }
-            .setNeutralButton("Refresh") { _, _ -> showLogsDialog() }
-            .setNegativeButton("Close", null)
-            .show()
-    }
-
     private fun log(area: String, message: String) {
         AppLog.log(this, area, message)
     }
@@ -1655,12 +2058,22 @@ class BrowserActivity : AppCompatActivity() {
         pendingFilePrompt = null
         pendingFileResult = null
         downloadExecutor.shutdown()
-        session?.let { s ->
-            runCatching { s.close() }
-                .onSuccess { log("BROWSER", "GeckoSession closed") }
+        runCatching {
+            if (::geckoView.isInitialized && geckoView.session != null) {
+                geckoView.releaseSession()
+            }
+        }
+        val toClose = tabs.toList()
+        tabs.clear()
+        toClose.forEach { t ->
+            runCatching { t.session.close() }
                 .onFailure { log("BROWSER", "GeckoSession close failed: ${it.javaClass.simpleName}") }
         }
+        if (toClose.isEmpty()) {
+            session?.let { s -> runCatching { s.close() } }
+        }
         session = null
+        bridgeExtension = null
         super.onDestroy()
 
         synchronized(BrowserActivity::class.java) {
