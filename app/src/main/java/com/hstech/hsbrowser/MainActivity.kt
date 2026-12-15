@@ -47,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     private var currentTab: Tab = Tab.HOME
     private var previousTab: Tab = Tab.HOME
     private var segmentFilter: SegmentFilter = SegmentFilter.ALL
+    private var sortMode: ProfileSort = ProfileSort.LAST_USED_DESC
     private var activeTagFilter: String? = null
     private var searchQuery: String = ""
     private var selectedProfileId: String? = null
@@ -60,20 +61,17 @@ class MainActivity : AppCompatActivity() {
     private var navSlots: Map<Tab, Pair<ImageView, TextView>> = emptyMap()
     private var profilesAdapter: ProfileAdapter? = null
     private var profilesCountLabel: TextView? = null
+    private var sortPillLabel: TextView? = null
     private var inAddAccountFlow: Boolean = false
 
     private val storagePermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
-            val denied = results.filterValues { !it }.keys
-            if (denied.isNotEmpty()) {
-                AppLog.log(this, "PERM", "Startup storage permissions denied: ${denied.joinToString(",")}")
-            } else if (results.isNotEmpty()) {
-                AppLog.log(this, "PERM", "Startup storage permissions granted")
-            }
-        }
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ -> }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppLog.clear(this)
+        val uiPrefs = getSharedPreferences("hs_ui_prefs", MODE_PRIVATE)
+        sortMode = ProfileSort.fromKey(uiPrefs.getString("profile_sort", null))
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = true
@@ -110,6 +108,7 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState == null) {
             requestStartupStoragePermissions()
         }
+        checkAppVersion(manual = false)
     }
 
     private fun confirmExitApp() {
@@ -775,6 +774,19 @@ class MainActivity : AppCompatActivity() {
         topBar.addView(
             UiKit.iconCircleButton(
                 this,
+                UiKit.IconKind.PLUS,
+                Color.WHITE,
+                UiKit.emerald,
+                Color.TRANSPARENT,
+            ) {
+                openCreateProfileSheet()
+            }.apply {
+                (layoutParams as LinearLayout.LayoutParams).rightMargin = dp(6)
+            },
+        )
+        topBar.addView(
+            UiKit.iconCircleButton(
+                this,
                 UiKit.IconKind.FILTER,
                 if (activeTagFilter != null) Color.WHITE else UiKit.ink,
                 if (activeTagFilter != null) UiKit.emerald else Color.argb(240, 255, 255, 255),
@@ -788,7 +800,7 @@ class MainActivity : AppCompatActivity() {
         col.addView(topBar)
 
         // iOS Search Pill
-        val (searchRow, searchInput) = UiKit.searchBar(this, "Search name, notes, tags, proxy, OS...", searchQuery)
+        val (searchRow, searchInput) = UiKit.searchBar(this, "Search name, notes, tags, OS...", searchQuery)
         searchRow.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(12)
         }
@@ -816,6 +828,49 @@ class MainActivity : AppCompatActivity() {
             }
         }
         col.addView(segSwitch)
+
+        // Sort + Quick Actions Row
+        val sortBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(2))
+        }
+        val sortPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = UiKit.rounded(this@MainActivity, UiKit.cardBg, UiKit.border, 100, 1)
+            setPadding(dp(11), dp(6), dp(11), dp(6))
+            UiKit.attachPressScale(this)
+            setOnClickListener { openSortSheet() }
+            addView(ImageView(this@MainActivity).apply {
+                setImageDrawable(UiKit.vectorIcon(this@MainActivity, UiKit.IconKind.SORT, UiKit.emerald, 14))
+                layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)).apply { rightMargin = dp(6) }
+            })
+            val labelTv = UiKit.text(this@MainActivity, "Sort: ${sortMode.label}", 12f, UiKit.ink, medium = true)
+            sortPillLabel = labelTv
+            addView(labelTv)
+            addView(ImageView(this@MainActivity).apply {
+                setImageDrawable(UiKit.vectorIcon(this@MainActivity, UiKit.IconKind.CHEVRON_DOWN, UiKit.muted, 13))
+                layoutParams = LinearLayout.LayoutParams(dp(13), dp(13)).apply { leftMargin = dp(4) }
+            })
+        }
+        sortBar.addView(sortPill)
+        sortBar.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        val createChip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = UiKit.rounded(this@MainActivity, UiKit.emeraldTint, UiKit.emeraldBorder, 100, 1)
+            setPadding(dp(11), dp(6), dp(12), dp(6))
+            UiKit.attachPressScale(this)
+            setOnClickListener { openCreateProfileSheet() }
+            addView(ImageView(this@MainActivity).apply {
+                setImageDrawable(UiKit.vectorIcon(this@MainActivity, UiKit.IconKind.PLUS, UiKit.emeraldDeep, 13))
+                layoutParams = LinearLayout.LayoutParams(dp(13), dp(13)).apply { rightMargin = dp(4) }
+            })
+            addView(UiKit.text(this@MainActivity, "New Profile", 12f, UiKit.emeraldDeep, bold = true))
+        }
+        sortBar.addView(createChip)
+        col.addView(sortBar)
 
         // Tag filter pills
         val tagCounts = collectTagCounts()
@@ -895,9 +950,11 @@ class MainActivity : AppCompatActivity() {
                 p.tags.any { it.lowercase(Locale.US).contains(q) }
             segMatch && tagMatch && queryMatch
         }
-        profilesAdapter?.submit(filtered)
+        val sorted = ProfileSort.sort(filtered, sortMode)
+        profilesAdapter?.submit(sorted)
+        sortPillLabel?.text = "Sort: ${sortMode.label}"
         val tagDesc = activeTagFilter?.let { " • #$it" }.orEmpty()
-        profilesCountLabel?.text = "${filtered.size} of ${profiles.size}$tagDesc"
+        profilesCountLabel?.text = "${sorted.size} of ${profiles.size}$tagDesc"
     }
 
     // -------------------------------------------------------------------------
@@ -1027,7 +1084,8 @@ class MainActivity : AppCompatActivity() {
                 setPadding(0, dp(3), 0, 0)
             })
         })
-        accountCard.addView(UiKit.badge(this, "v1.1.0", UiKit.emerald, UiKit.emeraldTint))
+        val (_, installedVersionName) = VersionChecker.getInstalledVersion(this)
+        accountCard.addView(UiKit.badge(this, "v$installedVersionName", UiKit.emerald, UiKit.emeraldTint))
         col.addView(accountCard)
 
         // Multi-User Accounts & Switcher Section
@@ -1119,9 +1177,9 @@ class MainActivity : AppCompatActivity() {
         accountsCard.addView(addAccountRow)
         col.addView(accountsCard)
 
-        // Environment Grouped Info
+        // App Info & Version Section
         col.addView(
-            UiKit.text(this, "ENVIRONMENT", 12f, UiKit.muted, medium = true).apply {
+            UiKit.text(this, "APPLICATION", 12f, UiKit.muted, medium = true).apply {
                 letterSpacing = 0.04f
                 setPadding(dp(14), dp(20), 0, dp(8))
             },
@@ -1131,23 +1189,34 @@ class MainActivity : AppCompatActivity() {
             background = UiKit.groupedCard(this@MainActivity, 16)
             elevation = UiKit.dpf(this@MainActivity, 1f)
         }
-        fun addEnvRow(label: String, value: String) {
+        fun addInfoRow(label: String, value: String, onClick: (() -> Unit)? = null) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(16), dp(13), dp(16), dp(13))
+                if (onClick != null) {
+                    UiKit.attachPressScale(this)
+                    setOnClickListener { onClick() }
+                }
                 addView(UiKit.text(this@MainActivity, label, 15f, UiKit.ink, medium = true).apply {
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
-                addView(UiKit.text(this@MainActivity, value, 14f, UiKit.muted))
+                addView(UiKit.text(this@MainActivity, value, 14f, if (onClick != null) UiKit.emerald else UiKit.muted, medium = onClick != null))
+                if (onClick != null) {
+                    addView(ImageView(this@MainActivity).apply {
+                        setImageDrawable(UiKit.vectorIcon(this@MainActivity, UiKit.IconKind.CHEVRON_RIGHT, UiKit.subtleText, 15))
+                        layoutParams = LinearLayout.LayoutParams(dp(15), dp(15)).apply { leftMargin = dp(6) }
+                    })
+                }
             }
             envCard.addView(row)
         }
-        addEnvRow("Browser Engine", "GeckoView 140")
+        addInfoRow("Version", installedVersionName)
         envCard.addView(UiKit.insetDividerView(this, 16))
-        addEnvRow("Cloud Sync Policy", "Read-Only Mobile")
-        envCard.addView(UiKit.insetDividerView(this, 16))
-        addEnvRow("App Version", "1.1.0")
+        addInfoRow("Check for Updates", "Latest Release") {
+            toast("Checking for updates...")
+            checkAppVersion(manual = true)
+        }
         col.addView(envCard)
 
         // Standalone Destructive Sign Out Row (classic iOS Settings pattern)
@@ -1356,23 +1425,71 @@ class MainActivity : AppCompatActivity() {
         return counts.entries.sortedByDescending { it.value }.map { it.key to it.value }
     }
 
+    private fun openSortSheet() {
+        ProfileSheets.showSortSheet(this, sortMode) { picked ->
+            sortMode = picked
+            getSharedPreferences("hs_ui_prefs", MODE_PRIVATE)
+                .edit()
+                .putString("profile_sort", picked.key)
+                .apply()
+            applyProfileFilters()
+        }
+    }
+
+    private fun openCreateProfileSheet() {
+        ProfileSheets.showCreateProfileSheet(this) { input, onDone ->
+            runAsync(
+                work = { api.createProfile(input) },
+                done = { created ->
+                    onDone(null)
+                    profiles = listOf(created) + profiles.filterNot { it.id == created.id }
+                    selectedProfileId = created.id
+                    syncStatusLabel = "${profiles.size} synced"
+                    if (currentTab == Tab.PROFILES) applyProfileFilters()
+                    toast("Profile \"${created.name}\" created & synced")
+                    loadProfiles()
+                },
+                fail = { err ->
+                    if (err is AuthExpiredException) {
+                        onDone(null)
+                        handleLogoutCurrent(err.message ?: "Session expired.")
+                    } else {
+                        onDone(err.message ?: "Failed to create profile")
+                    }
+                },
+            )
+        }
+    }
+
+    private fun checkAppVersion(manual: Boolean) {
+        runAsync(
+            work = { VersionChecker.check(this) },
+            done = { res ->
+                res.onSuccess { info ->
+                    if (info.isUpdateAvailable) {
+                        UiKit.showUpdateDialog(this, info)
+                    } else if (manual) {
+                        toast("You are using the latest version (${info.currentName}).")
+                    }
+                }.onFailure {
+                    if (manual) {
+                        toast("Unable to check for updates right now.")
+                    }
+                }
+            },
+            fail = {
+                if (manual) {
+                    toast("Unable to check for updates right now.")
+                }
+            },
+        )
+    }
+
     private fun launchProfile(profile: Profile) {
         if (profile.usesUnsupportedSocksAuth) {
-            toast("Warning: Authenticated ${profile.proxyType.uppercase()} proxy is not supported on mobile yet.")
+            toast("Authenticated ${profile.proxyType.uppercase()} proxy is not supported on mobile yet.")
         }
         AppLog.clear(this)
-        AppLog.log(this, "LAUNCH", "Launch clicked profileId=${profile.id} name=${profile.name}")
-        AppLog.log(this, "LAUNCH", "Start URL=${AppLog.redactUrl(profile.startUrl)}")
-        AppLog.log(
-            this,
-            "LAUNCH",
-            "Route=${profile.routeLabel} proxyEnabled=${profile.proxyEnabled} proxyType=${profile.proxyType} auth=${profile.hasProxyAuth}",
-        )
-        AppLog.log(
-            this,
-            "LAUNCH",
-            "Lang=${profile.language}(${profile.languagesMode}) TZ=${profile.timezone}(${profile.timezoneMode}) Geo=${profile.geoMode}(${profile.geolocationMode}) WebRTC=${profile.effectiveWebRtc}",
-        )
         val intent = Intent(this, BrowserActivity::class.java).apply {
             putExtra("profile", profile.rawJson)
         }

@@ -6,18 +6,24 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
 import java.io.InputStreamReader
-import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
 import java.util.zip.ZipInputStream
+import javax.net.ssl.HttpsURLConnection
 
 class AuthExpiredException(message: String) : IllegalStateException(message)
 
 /**
  * Backend client for hbrowser.app with encrypted multi-account switching.
- * Strictly prohibits profile metadata/sync POST uploads so desktop profiles are never overwritten.
+ * Profile launches are strictly read-only; only explicit user profile creation
+ * uploads a desktop-compatible profile definition.
  */
 class ApiClient(context: Context) {
     private val appContext = context.applicationContext
@@ -241,10 +247,15 @@ class ApiClient(context: Context) {
     fun downloadProfileSyncData(profileId: String): ProfileSyncBundle? {
         val authToken = token
         if (authToken.isNullOrBlank()) return null
-        val conn = (URL("$apiBase/api/profiles/${enc(profileId)}/sync").openConnection() as HttpURLConnection).apply {
+        val targetUrl = "$apiBase/api/profiles/${enc(profileId)}/sync"
+        val url = URL(targetUrl)
+        require(url.protocol.equals("https", ignoreCase = true)) { "HTTPS required" }
+        val conn = (url.openConnection() as HttpsURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 20000
             readTimeout = 60000
+            useCaches = false
+            setRequestProperty("Cache-Control", "no-store")
             setRequestProperty("Accept", "application/zip")
             setRequestProperty("Authorization", "Bearer $authToken")
         }
@@ -296,6 +307,239 @@ class ApiClient(context: Context) {
         } finally {
             conn.disconnect()
         }
+    }
+
+    data class CreateProfileInput(
+        val name: String,
+        val osPreset: String = "windows", // "windows" | "macos" | "linux"
+        val startUrl: String = "https://www.google.com",
+        val tags: List<String> = emptyList(),
+        val notes: String = "",
+        val proxyEnabled: Boolean = false,
+        val proxyType: String = "http",
+        val proxyHost: String = "",
+        val proxyPort: String = "",
+        val proxyUsername: String = "",
+        val proxyPassword: String = "",
+    )
+
+    fun createProfile(input: CreateProfileInput): Profile {
+        val cleanName = input.name.trim()
+        require(cleanName.isNotEmpty()) { "Profile name is required" }
+        if (input.proxyEnabled) {
+            require(input.proxyHost.trim().isNotEmpty() && input.proxyPort.trim().isNotEmpty()) {
+                "Proxy host and port are required when proxy is enabled"
+            }
+        }
+        val safeStartUrl = normalizeStartUrl(input.startUrl)
+        val id = UUID.randomUUID().toString()
+        val nowIso = isoUtcNow()
+        val rng = SecureRandom()
+
+        val (platform, ua, webglVendor, webglRenderer) = when (input.osPreset.lowercase(Locale.US)) {
+            "macos", "mac" -> arrayOf(
+                "MacIntel",
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                "Apple Inc.",
+                "Apple M2",
+            )
+            "linux" -> arrayOf(
+                "Linux x86_64",
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36",
+                "Google Inc. (AMD)",
+                "ANGLE (AMD, AMD Radeon Graphics, OpenGL 4.6)",
+            )
+            else -> arrayOf(
+                "Win32",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                "Google Inc. (NVIDIA)",
+                "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+            )
+        }
+        val screens = arrayOf(1920 to 1080, 1536 to 864, 1440 to 900, 1600 to 900)
+        val (sw, sh) = screens[rng.nextInt(screens.size)]
+        val coresChoices = intArrayOf(4, 8, 12, 16)
+        val cpuCores = coresChoices[rng.nextInt(coresChoices.size)]
+        val ramChoices = intArrayOf(8, 16)
+        val ramGb = ramChoices[rng.nextInt(ramChoices.size)]
+        val seedHex = ByteArray(8).also { rng.nextBytes(it) }.joinToString("") { "%02x".format(it) }
+
+        val fingerprint = JSONObject()
+            .put("seed", "${System.currentTimeMillis().toString(36)}-$seedHex")
+            .put("userAgent", ua)
+            .put("platform", platform)
+            .put("vendor", "Google Inc.")
+            .put("language", "en-US")
+            .put("languages", JSONArray().put("en-US").put("en"))
+            .put("locale", "en_US")
+            .put("timezone", "America/New_York")
+            .put("languagesMode", "auto")
+            .put("timezoneMode", "auto")
+            .put("geolocationMode", "auto")
+            .put("webrtcMode", "based_on_ip")
+            .put("fontsMode", "masked")
+            .put("fontsCount", 130)
+            .put("customDns", "")
+            .put("audioMode", "noise")
+            .put(
+                "screen",
+                JSONObject()
+                    .put("width", sw)
+                    .put("height", sh)
+                    .put("availWidth", sw)
+                    .put("availHeight", sh - 40)
+                    .put("colorDepth", 24)
+                    .put("pixelDepth", 24)
+                    .put("devicePixelRatio", 1),
+            )
+            .put(
+                "webgl",
+                JSONObject()
+                    .put("vendor", "WebKit")
+                    .put("renderer", "WebKit WebGL")
+                    .put("unmaskedVendor", webglVendor)
+                    .put("unmaskedRenderer", webglRenderer),
+            )
+            .put(
+                "canvas",
+                JSONObject()
+                    .put("enabled", true)
+                    .put("noise", (1 + rng.nextInt(8)) / 100.0)
+                    .put("mode", "noise"),
+            )
+            .put(
+                "audio",
+                JSONObject()
+                    .put("enabled", true)
+                    .put("noise", (1 + rng.nextInt(8)) / 100000.0)
+                    .put("mode", "noise"),
+            )
+            .put(
+                "hardware",
+                JSONObject()
+                    .put("cpuCores", cpuCores)
+                    .put("memory", ramGb)
+                    .put("deviceMemory", ramGb)
+                    .put("concurrency", cpuCores),
+            )
+            .put(
+                "webrtc",
+                JSONObject()
+                    .put("mode", "disable")
+                    .put("publicIp", JSONObject.NULL)
+                    .put("localIp", JSONObject.NULL),
+            )
+            .put(
+                "geolocation",
+                JSONObject()
+                    .put("enabled", true)
+                    .put("mode", "custom")
+                    .put("latitude", 40.7128)
+                    .put("longitude", -74.006)
+                    .put("accuracy", 20 + rng.nextInt(30)),
+            )
+            .put(
+                "mediaDevices",
+                JSONObject()
+                    .put("enabled", true)
+                    .put("mode", "masked")
+                    .put("videoinput", 0)
+                    .put("audioinput", 0)
+                    .put("audiooutput", 0),
+            )
+            .put("clientRects", JSONObject().put("noise", (1 + rng.nextInt(8)) / 100.0))
+
+        val proxy = JSONObject()
+            .put("enabled", input.proxyEnabled)
+            .put("type", input.proxyType.lowercase(Locale.US).ifBlank { "http" })
+            .put("host", if (input.proxyEnabled) input.proxyHost.trim() else "")
+            .put("port", if (input.proxyEnabled) input.proxyPort.trim() else "")
+            .put("username", if (input.proxyEnabled) input.proxyUsername.trim() else "")
+            .put("password", if (input.proxyEnabled) input.proxyPassword else "")
+
+        val storage = JSONObject()
+            .put("lockSession", false)
+            .put("saveTabs", true)
+            .put("saveHistory", true)
+            .put("saveBookmarks", true)
+            .put("enableGoogleServices", false)
+            .put("savePasswords", true)
+            .put("enableLocalStorage", false)
+            .put("browserPlugins", true)
+            .put("allowExtensions", true)
+
+        val launchFlags = JSONObject()
+            .put("appMode", false)
+            .put("disableNotifications", true)
+            .put("disableInfobars", true)
+            .put("disablePopupBlocking", true)
+            .put("disablePasswordBubble", true)
+            .put("muteAudio", false)
+            .put("hideCrashRestore", true)
+            .put("allowDevTools", false)
+            .put("lockScreenSize", false)
+
+        val defaultBookmarks = JSONArray()
+            .put(JSONObject().put("name", "Google").put("url", "https://www.google.com/"))
+            .put(JSONObject().put("name", "YouTube").put("url", "https://www.youtube.com/"))
+            .put(JSONObject().put("name", "Gmail").put("url", "https://mail.google.com/"))
+            .put(JSONObject().put("name", "Twitter/X").put("url", "https://x.com/"))
+            .put(JSONObject().put("name", "Facebook").put("url", "https://www.facebook.com/"))
+            .put(JSONObject().put("name", "Instagram").put("url", "https://www.instagram.com/"))
+
+        val tagsArr = JSONArray()
+        input.tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct().forEach { tagsArr.put(it) }
+
+        val cleanNotes = input.notes.trim()
+        val profilePayload = JSONObject()
+            .put("id", id)
+            .put("name", cleanName)
+            .put("pinned", false)
+            .put("notes", cleanNotes)
+            .put("noteColor", "gold")
+            .put("createdAt", nowIso)
+            .put("updatedAt", nowIso)
+            .put("lastUsed", JSONObject.NULL)
+            .put("lastSession", JSONObject.NULL)
+            .put("startUrl", safeStartUrl)
+            .put("proxy", proxy)
+            .put("fingerprint", fingerprint)
+            .put("storage", storage)
+            .put("launchFlags", launchFlags)
+            .put("cookies", JSONArray())
+            .put("bookmarks", defaultBookmarks)
+            .put("tags", tagsArr)
+            .put("metadata", JSONObject())
+
+        val body = JSONObject()
+            .put("id", id)
+            .put("name", cleanName)
+            .put("notes", if (cleanNotes.isBlank()) JSONObject.NULL else cleanNotes)
+            .put("metadata", profilePayload)
+
+        val resp = request("POST", "$apiBase/api/profiles", body, auth = true)
+        val serverProfile = resp.optJSONObject("data") ?: resp.optJSONObject("profile")
+        return if (serverProfile != null) {
+            ProfileParser.fromRemote(serverProfile)
+        } else {
+            ProfileParser.fromRemote(profilePayload)
+        }
+    }
+
+    private fun normalizeStartUrl(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return "https://www.google.com"
+        return if (trimmed.startsWith("https://", ignoreCase = true) || trimmed.startsWith("http://", ignoreCase = true)) {
+            trimmed
+        } else {
+            "https://$trimmed"
+        }
+    }
+
+    private fun isoUtcNow(): String {
+        return SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.format(Date())
     }
 
     fun deleteProfile(profileId: String): Boolean {
@@ -415,10 +659,14 @@ class ApiClient(context: Context) {
     }
 
     private fun request(method: String, url: String, body: JSONObject?, auth: Boolean): JSONObject {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+        val parsedUrl = URL(url)
+        require(parsedUrl.protocol.equals("https", ignoreCase = true)) { "HTTPS required" }
+        val conn = (parsedUrl.openConnection() as HttpsURLConnection).apply {
             requestMethod = method
             connectTimeout = 20000
             readTimeout = 30000
+            useCaches = false
+            setRequestProperty("Cache-Control", "no-store")
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Content-Type", "application/json")
             if (auth) token?.let { setRequestProperty("Authorization", "Bearer $it") }

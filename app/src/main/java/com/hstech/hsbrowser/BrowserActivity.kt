@@ -105,8 +105,6 @@ class BrowserActivity : AppCompatActivity() {
     private val myLaunchId: Long = System.nanoTime()
 
     private var cookiePayload: JSONArray = JSONArray()
-    private var cloudCookiesList: List<CookieInspectorItem> = emptyList()
-    private var liveCookiesList: List<CookieInspectorItem> = emptyList()
     private var bookmarks: List<BookmarkItem> = emptyList()
     private var activeStoreLabel: String = "firefox-default"
     private lateinit var tweaksState: BrowserTweaksState
@@ -170,6 +168,7 @@ class BrowserActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppLog.clear(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = true
@@ -451,9 +450,6 @@ class BrowserActivity : AppCompatActivity() {
             getProfile = { profile },
             getState = { tweaksState },
             getBookmarks = { bookmarks },
-            getCloudCookies = { cloudCookiesList },
-            getLiveCookies = { liveCookiesList },
-            getStoreLabel = { activeStoreLabel },
             onToggleDesktopView = { on -> applyViewportMode(on) },
             onToggleMobileUa = { on -> applyMobileUa(on) },
             onToggleBookmarksBar = { on ->
@@ -462,7 +458,6 @@ class BrowserActivity : AppCompatActivity() {
                 renderBookmarksBar()
             },
             onTweaksUpdated = { reload -> applyLiveTweaks(reload) },
-            onRequestLiveCookies = { requestLiveCookies() },
             onNavigateBookmark = { bk -> loadUrl(bk.url) },
             onRefreshCloudSync = { refreshCloudSync() },
             onOpenStartUrl = { loadUrl(profile.startUrl) },
@@ -542,8 +537,7 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     private fun beginLaunchPipeline() {
-        val hasAuto = profile.timezoneMode == "auto" || profile.languagesMode == "auto" || profile.geolocationMode == "auto"
-        showLoading(if (hasAuto) "Resolving current IP region..." else "Loading cloud cookies & bookmarks...")
+        showLoading("Preparing profile...")
 
         executor.execute {
             val resolved = AutoGeoResolver.resolveForLaunch(this, profile)
@@ -551,23 +545,15 @@ class BrowserActivity : AppCompatActivity() {
                 if (!isFinishing && !isDestroyed) {
                     profile = resolved
                     statusPill.text = resolved.routeLabel
-                    subtitleText.text = "${resolved.tzLabel} • ${resolved.language}"
-                    if (hasAuto) showLoading("Loading cloud cookies & bookmarks...")
+                    subtitleText.text = resolved.routeLabel
                 }
             }
             val bundle = runCatching { ApiClient(this).syncDataForProfile(resolved) }
-                .onFailure {
-                    log("SYNC", "syncDataForProfile failed: ${it.javaClass.simpleName}: ${it.message}; using metadata fallback")
-                }
                 .getOrNull()
             val cookies = bundle?.cookies ?: (resolved.rawObject().optJSONArray("cookies") ?: JSONArray())
             val syncedBookmarks = bundle?.bookmarks ?: BookmarkParser.fromMetadata(resolved.rawObject())
             cookiePayload = cookies
-            cloudCookiesList = CookieInspectorItem.fromJsonArray(cookies)
             bookmarks = syncedBookmarks
-            log("COOKIES", "Cookie payload ready count=${cookies.length()}")
-            log("SYNC", "Bookmarks ready count=${syncedBookmarks.size}")
-            logCookieSummary(cookies)
 
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
@@ -669,8 +655,7 @@ class BrowserActivity : AppCompatActivity() {
         initialSession.open(runtime)
         initialSession.loadUri("about:blank")
 
-        val statusMsg = if (cookies.length() > 0) "Applying ${cookies.length()} cookies..." else "Applying fingerprint..."
-        showLoading(statusMsg)
+        showLoading("Preparing browser...")
 
         log("COOKIES", "Scheduling 30000ms fallback timer")
         mainHandler.postDelayed(fallbackRunnable, 30000)
@@ -719,7 +704,7 @@ class BrowserActivity : AppCompatActivity() {
         canGoBack = target.canGoBack
         canGoForward = target.canGoForward
         updateHistoryButtons()
-        subtitleText.text = target.title.ifBlank { "${profile.tzLabel} • ${profile.language}" }
+        subtitleText.text = target.title.ifBlank { profile.routeLabel }
         if (target.url.isNotBlank() && !target.url.startsWith("javascript:") && target.url != "about:blank") {
             urlBox.setText(target.url)
         }
@@ -770,8 +755,8 @@ class BrowserActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_VERTICAL
                 background = UiKit.rounded(
                     this@BrowserActivity,
-                    if (selected) UiKit.cardBg else UiKit.fieldFill,
-                    if (selected) UiKit.emerald else Color.TRANSPARENT,
+                    if (selected) UiKit.emeraldTint else UiKit.fieldFill,
+                    if (selected) UiKit.emeraldBorder else Color.TRANSPARENT,
                     100,
                     if (selected) 1 else 0,
                 )
@@ -796,7 +781,7 @@ class BrowserActivity : AppCompatActivity() {
                     this,
                     label,
                     11.5f,
-                    if (selected) UiKit.ink else UiKit.inkSoft,
+                    if (selected) UiKit.emeraldDeep else UiKit.inkSoft,
                     bold = selected,
                     medium = !selected,
                 ).apply {
@@ -810,7 +795,7 @@ class BrowserActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { leftMargin = dp(3) }
                     addView(
                         ImageView(this@BrowserActivity).apply {
-                            setImageDrawable(UiKit.vectorIcon(this@BrowserActivity, UiKit.IconKind.CLOSE, if (selected) UiKit.ink else UiKit.muted, 10))
+                            setImageDrawable(UiKit.vectorIcon(this@BrowserActivity, UiKit.IconKind.CLOSE, if (selected) UiKit.emeraldDeep else UiKit.muted, 10))
                             layoutParams = FrameLayout.LayoutParams(dp(10), dp(10), Gravity.CENTER)
                         },
                     )
@@ -1090,7 +1075,6 @@ class BrowserActivity : AppCompatActivity() {
                 }
                 if (startLoaded) {
                     hideLoading()
-                    requestLiveCookies()
                 }
                 if (!fpRegistered && startLoaded) injectFallbackFingerprint(session)
             }
@@ -1619,7 +1603,7 @@ class BrowserActivity : AppCompatActivity() {
         log("VIEW", "Mobile UA override=$forceMobile")
         pushFingerprintUpdate()
         if (startLoaded) session?.reload()
-        Toast.makeText(this, if (forceMobile) "Android Mobile UA active" else "Profile UA restored", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, if (forceMobile) "Mobile browser identity active" else "Profile identity restored", Toast.LENGTH_SHORT).show()
     }
 
     private fun applyLiveTweaks(reloadPage: Boolean) {
@@ -1648,34 +1632,20 @@ class BrowserActivity : AppCompatActivity() {
         }
     }
 
-    private fun requestLiveCookies() {
-        val port = cookiePort ?: return
-        runCatching {
-            port.postMessage(
-                JSONObject()
-                    .put("type", "getCookies")
-                    .put("storeId", activeStoreLabel),
-            )
-        }
-    }
-
     private fun refreshCloudSync() {
-        Toast.makeText(this, "Syncing cloud cookies & bookmarks...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Refreshing profile...", Toast.LENGTH_SHORT).show()
         executor.execute {
-            val bundle = runCatching { ApiClient(this).syncDataForProfile(profile) }
-                .onFailure { log("SYNC", "Re-sync failed: ${it.javaClass.simpleName}: ${it.message}") }
-                .getOrNull()
+            val bundle = runCatching { ApiClient(this).syncDataForProfile(profile) }.getOrNull()
             if (bundle == null) {
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
-                        Toast.makeText(this, "Cloud sync unavailable right now", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Sync unavailable right now", Toast.LENGTH_SHORT).show()
                     }
                 }
                 return@execute
             }
             val cookies = bundle.cookies ?: cookiePayload
             cookiePayload = cookies
-            cloudCookiesList = CookieInspectorItem.fromJsonArray(cookies)
             if (bundle.bookmarks.isNotEmpty() || bundle.hasBookmarksFile) {
                 bookmarks = bundle.bookmarks
             }
@@ -1695,7 +1665,7 @@ class BrowserActivity : AppCompatActivity() {
                         )
                     }
                 }
-                Toast.makeText(this, "Synced ${bookmarks.size} bookmarks & ${cookies.length()} cookies", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Profile refreshed", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1711,47 +1681,29 @@ class BrowserActivity : AppCompatActivity() {
     private fun pushSessionViaPort(): Boolean {
         if (currentLaunchId != myLaunchId) return false
         if (sessionPushSent) {
-            log("EXT", "Session push skipped: already sent for this launch")
             return false
         }
-        val port = cookiePort ?: run {
-            log("EXT", "Session push waiting: no native port yet")
-            return false
-        }
+        val port = cookiePort ?: return false
         return runCatching {
             port.setDelegate(cookiePortDelegate)
             port.postMessage(buildSessionPayload())
             sessionPushSent = true
-            log("EXT", "prepareSession sent via port cookies=${cookiePayload.length()} contextId=${profile.id}")
             true
-        }.onFailure {
-            log("EXT", "prepareSession send failed: ${it.javaClass.simpleName}: ${it.message}")
         }.getOrElse { false }
     }
 
     private fun handleBridgeSessionReady(type: String, msg: JSONObject?) {
         val count = msg?.optInt("count", 0) ?: 0
-        val verified = msg?.optInt("verifiedCount", count) ?: count
         val total = msg?.optInt("total", cookiePayload.length()) ?: cookiePayload.length()
         val storeId = msg?.optString("storeId", "firefox-default").orEmpty().ifBlank { "firefox-default" }
         activeStoreLabel = storeId
         fpRegistered = msg?.optBoolean("fpRegistered", false) ?: false
-        log(
-            "EXT",
-            "$type received count=$count/$total verified=$verified fpRegistered=$fpRegistered storeId=$storeId error=${msg?.optString("error")}",
-        )
         handleSessionReady(count, total, reloadSilently = type == "cookiesDone" && startLoaded)
-        requestLiveCookies()
     }
 
     private fun handleBridgeCookiesList(msg: JSONObject?) {
         val storeId = msg?.optString("storeId", activeStoreLabel).orEmpty().ifBlank { activeStoreLabel }
         activeStoreLabel = storeId
-        val arr = runCatching { JSONArray(msg?.optString("cookiesJson", "[]") ?: "[]") }.getOrElse { JSONArray() }
-        liveCookiesList = CookieInspectorItem.fromJsonArray(arr)
-        runOnUiThread {
-            if (!isFinishing && !isDestroyed) sidebar.notifyDataUpdated()
-        }
     }
 
     private val cookiePortDelegate = object : WebExtension.PortDelegate {
@@ -1832,18 +1784,17 @@ class BrowserActivity : AppCompatActivity() {
 
     private var readyOpenRunnable: Runnable? = null
 
-    private fun handleSessionReady(count: Int, total: Int, reloadSilently: Boolean = false) {
+    private fun handleSessionReady(@Suppress("UNUSED_PARAMETER") count: Int, total: Int, reloadSilently: Boolean = false) {
         mainHandler.removeCallbacks(fallbackRunnable)
         readyOpenRunnable?.let { mainHandler.removeCallbacks(it) }
         runOnUiThread {
             if (isFinishing || isDestroyed) return@runOnUiThread
             if (reloadSilently) {
-                if (total > 0) Toast.makeText(this, "Cookies applied: $count/$total", Toast.LENGTH_SHORT).show()
                 session?.reload()
                 return@runOnUiThread
             }
             if (total > 0) {
-                showLoading("Cookies applied: $count/$total")
+                showLoading("Session ready")
                 val runnable = Runnable {
                     if (!isFinishing && !isDestroyed) {
                         if (startLoaded) session?.reload() else loadStartOnce()
@@ -1852,7 +1803,7 @@ class BrowserActivity : AppCompatActivity() {
                 readyOpenRunnable = runnable
                 mainHandler.postDelayed(runnable, 1800)
             } else {
-                showLoading("Profile ready")
+                showLoading("Session ready")
                 if (!startLoaded) loadStartOnce()
             }
         }
@@ -1925,9 +1876,8 @@ class BrowserActivity : AppCompatActivity() {
                 .configFilePath(config.absolutePath)
                 .contentBlocking(contentBlocking)
                 .locales(arrayOf(resolved.language))
-                .remoteDebuggingEnabled(resolved.allowDevTools)
+                .remoteDebuggingEnabled(false)
                 .build()
-            log("RUNTIME", "Creating GeckoRuntime locale=${resolved.language} remoteDebugging=${resolved.allowDevTools}")
             val created = GeckoRuntime.create(this, settings)
             runtimeInstance = created
             activeConfigSignature = sig
@@ -1990,34 +1940,6 @@ class BrowserActivity : AppCompatActivity() {
 
     private fun yamlEscape(value: String): String =
         value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\r", "").replace("\n", "")
-
-    private fun logCookieSummary(cookies: JSONArray) {
-        var expired = 0
-        var httpOnly = 0
-        var secure = 0
-        val domains = linkedMapOf<String, Int>()
-        val names = mutableListOf<String>()
-        val nowSeconds = System.currentTimeMillis() / 1000
-        for (i in 0 until cookies.length()) {
-            val cookie = cookies.optJSONObject(i) ?: continue
-            val domain = cookie.optString("domain").ifBlank {
-                runCatching { java.net.URI(cookie.optString("url")).host ?: "" }.getOrElse { "" }
-            }
-            if (domain.isNotBlank()) domains[domain] = (domains[domain] ?: 0) + 1
-            if (cookie.optBoolean("httpOnly", false)) httpOnly++
-            if (cookie.optBoolean("secure", false)) secure++
-            val rawExp = cookie.optDouble("expires", cookie.optDouble("expirationDate", 0.0))
-            val expires = if (rawExp > 1e11) rawExp / 1000.0 else rawExp
-            val isExpired = expires > 0 && expires < nowSeconds
-            if (isExpired) expired++
-            val cname = cookie.optString("name")
-            if (cname.isNotBlank() && names.size < 25) {
-                names += if (isExpired) "$cname(exp)" else cname
-            }
-        }
-        val topDomains = domains.entries.sortedByDescending { it.value }.take(8).joinToString(", ") { "${it.key}:${it.value}" }
-        log("COOKIES", "Summary total=${cookies.length()} expired=$expired httpOnly=$httpOnly secure=$secure topDomains=[$topDomains] names=[${names.joinToString(", ")}]")
-    }
 
     private fun updateHistoryButtons() {
         backNavBtn.alpha = if (canGoBack) 1f else 0.38f

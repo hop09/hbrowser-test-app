@@ -97,19 +97,16 @@ data class Profile(
     val osName: String get() = ProfileParser.parseOS(userAgent, platform)
     val browserName: String get() = ProfileParser.parseBrowser(userAgent)
     val screenLabel: String get() = if (screenWidth > 0 && screenHeight > 0) "${screenWidth}×${screenHeight}" else "Auto"
-    val routeLabel: String get() = if (isProxied) "${proxyType.uppercase()} $proxyHost:$proxyPort" else "Direct"
+    val routeLabel: String get() = if (isProxied) "Proxied (${proxyType.uppercase()})" else "Direct"
     val tzLabel: String get() = when {
-        timezoneMode == "auto" && timezone.isBlank() -> "Auto (Device IP)"
-        timezoneMode == "auto" -> "$timezone (Auto)"
+        timezoneMode == "auto" -> "Auto (Region)"
         timezone.isNotBlank() -> timezone
-        else -> "Auto (Device IP)"
+        else -> "Auto (Region)"
     }
     val geoLabel: String get() = when {
         geolocationMode == "block" || geoMode == "block" -> "Blocked"
-        geolocationMode == "auto" && geoLat.isBlank() -> "Auto (Device IP)"
-        geolocationMode == "auto" -> "$geoLat, $geoLng (Auto)"
-        geoEnabled && geoLat.isNotBlank() && geoLng.isNotBlank() -> "$geoLat, $geoLng"
-        geoEnabled -> "Allowed"
+        geolocationMode == "auto" -> "Auto (Protected)"
+        geoEnabled -> "Protected"
         else -> "Off"
     }
     val effectiveWebRtc: String
@@ -121,8 +118,8 @@ data class Profile(
     val rtcLabel: String
         get() = when (effectiveWebRtc) {
             "disable" -> "Disabled"
-            "real" -> "Real IP"
-            else -> "Proxied / Masked"
+            "real" -> "Direct"
+            else -> "Protected"
         }
     val canvasNoise: Boolean get() = canvasEnabled && canvasMode != "off"
     val audioNoise: Boolean get() = audioEnabled && audioMode != "off"

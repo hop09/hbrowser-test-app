@@ -283,7 +283,7 @@ object AuthScreen {
         column.addView(
             UiKit.text(
                 context,
-                "Cloud profiles and cookies stay read-only on mobile.",
+                "Encrypted cloud access via hbrowser.app.",
                 12f,
                 UiKit.muted,
             ).apply {

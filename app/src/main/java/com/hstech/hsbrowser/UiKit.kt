@@ -3,9 +3,12 @@ package com.hstech.hsbrowser
 import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.content.Intent
 import android.content.res.ColorStateList
+import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -87,7 +90,8 @@ object UiKit {
         HOME, PROFILES, SYNC, DETAILS, USER, BELL, MENU, BACK, FORWARD,
         FILTER, MORE, SHARE, DELETE, LAUNCH, LOCK, GLOBE, SHIELD, CPU,
         CLOCK, CHEVRON_RIGHT, CLOSE, RELOAD, WINDOWS, MAC, LINUX, ANDROID, BROWSER,
-        BOOKMARK, STAR, COOKIE, DESKTOP, PHONE, SLIDERS, COPY, PLUS, EYE, SEARCH
+        BOOKMARK, STAR, COOKIE, DESKTOP, PHONE, SLIDERS, COPY, PLUS, EYE, SEARCH,
+        SORT, CHECK, CHEVRON_DOWN
     }
 
     fun dp(context: Context, value: Int): Int = (value * context.resources.displayMetrics.density).toInt()
@@ -652,6 +656,7 @@ object UiKit {
         private val pillIndicator = View(context)
         private val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
+            elevation = dpf(context, 2f)
             layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         private val buttons = mutableListOf<TextView>()
@@ -665,9 +670,9 @@ object UiKit {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dpf(context, 8f)
                 setColor(Color.WHITE)
-                setStroke(1, Color.argb(14, 0, 0, 0))
+                setStroke(dp(context, 1), Color.argb(24, 0, 0, 0))
             }
-            pillIndicator.elevation = dpf(context, 2f)
+            pillIndicator.elevation = 0f
             addView(pillIndicator, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(row)
 
@@ -1030,7 +1035,129 @@ object UiKit {
                 c.drawCircle(p(10.5f, 1f), p(10.5f, 1f), p(6f, 1f), stroke)
                 c.drawLine(p(15f, 1f), p(15f, 1f), p(20f, 1f), p(20f, 1f), stroke)
             }
+            IconKind.SORT -> {
+                c.drawLine(p(4f, 1f), p(7f, 1f), p(20f, 1f), p(7f, 1f), stroke)
+                c.drawLine(p(6.5f, 1f), p(12f, 1f), p(17.5f, 1f), p(12f, 1f), stroke)
+                c.drawLine(p(9.5f, 1f), p(17f, 1f), p(14.5f, 1f), p(17f, 1f), stroke)
+            }
+            IconKind.CHECK -> {
+                c.drawLine(p(5f, 1f), p(12.5f, 1f), p(9.5f, 1f), p(17f, 1f), stroke)
+                c.drawLine(p(9.5f, 1f), p(17f, 1f), p(19f, 1f), p(7.5f, 1f), stroke)
+            }
+            IconKind.CHEVRON_DOWN -> {
+                c.drawLine(p(6.5f, 1f), p(9.5f, 1f), p(12f, 1f), p(15f, 1f), stroke)
+                c.drawLine(p(12f, 1f), p(15f, 1f), p(17.5f, 1f), p(9.5f, 1f), stroke)
+            }
         }
         return BitmapDrawable(context.resources, bmp)
+    }
+
+    fun showUpdateDialog(
+        activity: Activity,
+        info: VersionChecker.UpdateInfo,
+        onDismissLater: (() -> Unit)? = null,
+    ) {
+        val dialog = Dialog(activity).apply { requestWindowFeature(Window.FEATURE_NO_TITLE) }
+        val card = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = groupedCard(activity, 22)
+            setPadding(dp(22), dp(22), dp(22), dp(18))
+            elevation = dpf(activity, 8f)
+        }
+        val header = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(iosSettingsIcon(activity, IconKind.SHIELD, emerald, 38, 20))
+        header.addView(
+            LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addView(
+                    text(
+                        activity,
+                        if (info.isRequired) "Update Required" else "Update Available",
+                        17.5f,
+                        ink,
+                        bold = true,
+                    ),
+                )
+                addView(
+                    text(
+                        activity,
+                        "Version ${info.latestName} is ready (installed ${info.currentName})",
+                        12.5f,
+                        muted,
+                    ).apply { setPadding(0, dp(2), 0, 0) },
+                )
+            },
+        )
+        card.addView(header)
+
+        if (info.releaseNotes.isNotBlank()) {
+            card.addView(
+                LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = rounded(activity, bgCanvas, border, 14, 1)
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = dp(14)
+                    }
+                    addView(text(activity, "WHAT'S NEW", 11f, muted, bold = true).apply { letterSpacing = 0.04f })
+                    addView(
+                        text(activity, info.releaseNotes, 13f, inkSoft).apply {
+                            setPadding(0, dp(6), 0, 0)
+                            setLineSpacing(dpf(activity, 3f), 1f)
+                        },
+                    )
+                },
+            )
+        }
+
+        val btnRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(18)
+            }
+        }
+        if (!info.isRequired) {
+            val laterBtn = softButton(activity, "Later", inkSoft, fieldFill).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(10) }
+                setOnClickListener {
+                    dialog.dismiss()
+                    onDismissLater?.invoke()
+                }
+            }
+            btnRow.addView(laterBtn)
+        }
+        val updateBtn = primaryButton(activity, "Update Now").apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+            setOnClickListener {
+                runCatching {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    activity.startActivity(intent)
+                }
+                if (!info.isRequired) dialog.dismiss()
+            }
+        }
+        btnRow.addView(updateBtn)
+        card.addView(btnRow)
+
+        val outer = FrameLayout(activity).apply {
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+            addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        }
+        dialog.setContentView(outer)
+        dialog.setCancelable(!info.isRequired)
+        dialog.setCanceledOnTouchOutside(!info.isRequired)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        dialog.show()
     }
 }

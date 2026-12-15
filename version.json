@@ -1,0 +1,8 @@
+{
+  "versionCode": 12,
+  "versionName": "1.2.0",
+  "minVersionCode": 12,
+  "forceUpdate": true,
+  "downloadUrl": "https://github.com/hop09/hbrowser-test-app/releases/latest",
+  "releaseNotes": "• Fixed active tab contrast across navigation and controls\n• Added full sorting options and cloud-synced profile creation compatible with desktop HS Browser\n• Removed debug telemetry and private session disclosures\n• Hardened encryption, TLS transport, and automatic version verification"
+}

@@ -43,7 +43,7 @@ class SecureStore(context: Context) {
         if (encoded != null) {
             prefs.edit().putString(key, encoded).apply()
         } else {
-            prefs.edit().putString(key, PLAIN_PREFIX + value).apply()
+            prefs.edit().remove(key).apply()
         }
         if (legacyPrefs.contains(key)) {
             legacyPrefs.edit().remove(key).apply()

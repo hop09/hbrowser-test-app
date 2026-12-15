@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -17,14 +18,61 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 
 /**
  * Apple HIG-inspired profile list adapter, iOS Settings-style Details inspector,
- * and clean sheet modals for HS Browser.
+ * sorting options, and cloud profile sheets for HS Browser.
  */
 private fun dp(context: Context, value: Int): Int = UiKit.dp(context, value)
+
+enum class ProfileSort(val key: String, val label: String, val shortLabel: String) {
+    LAST_USED_DESC("last_used_desc", "Last Used (Newest)", "Last Used"),
+    UPDATED_DESC("updated_desc", "Recently Updated", "Updated"),
+    CREATED_DESC("created_desc", "Date Created (Newest)", "Newest"),
+    CREATED_ASC("created_asc", "Date Created (Oldest)", "Oldest"),
+    NAME_ASC("name_asc", "Name (A to Z)", "Name A–Z"),
+    NAME_DESC("name_desc", "Name (Z to A)", "Name Z–A"),
+    ROUTE_PROXIED_FIRST("proxied_first", "Proxied First", "Proxied"),
+    ROUTE_DIRECT_FIRST("direct_first", "Direct First", "Direct"),
+    OS_ASC("os_asc", "Operating System", "OS");
+
+    companion object {
+        fun fromKey(key: String?): ProfileSort = entries.firstOrNull { it.key == key } ?: LAST_USED_DESC
+
+        fun sort(list: List<Profile>, mode: ProfileSort): List<Profile> {
+            return when (mode) {
+                LAST_USED_DESC -> list.sortedWith(
+                    compareByDescending<Profile> {
+                        ProfileParser.parseIsoUtc(it.lastUsed) ?: 0L
+                    }.thenByDescending { ProfileParser.parseIsoUtc(it.updatedAt) ?: 0L },
+                )
+                UPDATED_DESC -> list.sortedByDescending {
+                    ProfileParser.parseIsoUtc(it.updatedAt.ifBlank { it.createdAt }) ?: 0L
+                }
+                CREATED_DESC -> list.sortedByDescending {
+                    ProfileParser.parseIsoUtc(it.createdAt.ifBlank { it.updatedAt }) ?: 0L
+                }
+                CREATED_ASC -> list.sortedBy {
+                    ProfileParser.parseIsoUtc(it.createdAt.ifBlank { it.updatedAt }) ?: Long.MAX_VALUE
+                }
+                NAME_ASC -> list.sortedBy { it.name.lowercase(java.util.Locale.US) }
+                NAME_DESC -> list.sortedByDescending { it.name.lowercase(java.util.Locale.US) }
+                ROUTE_PROXIED_FIRST -> list.sortedWith(
+                    compareByDescending<Profile> { it.isProxied }.thenBy { it.name.lowercase(java.util.Locale.US) },
+                )
+                ROUTE_DIRECT_FIRST -> list.sortedWith(
+                    compareBy<Profile> { it.isProxied }.thenBy { it.name.lowercase(java.util.Locale.US) },
+                )
+                OS_ASC -> list.sortedWith(
+                    compareBy<Profile> { it.osName.lowercase(java.util.Locale.US) }.thenBy { it.name.lowercase(java.util.Locale.US) },
+                )
+            }
+        }
+    }
+}
 
 class ProfileAdapter(
     private val onSelect: (Profile) -> Unit,
@@ -206,8 +254,7 @@ class ProfileAdapter(
             chipsRow.removeAllViews()
             val routeFg = if (profile.isProxied) UiKit.emerald else UiKit.inkSoft
             val routeBg = if (profile.isProxied) UiKit.emeraldTint else UiKit.fieldFill
-            val routeChipText = if (profile.hasProxyAuth) "🔒 ${profile.routeLabel}" else profile.routeLabel
-            addChip(routeChipText, routeFg, routeBg)
+            addChip(profile.routeLabel, routeFg, routeBg)
             addChip(profile.tzLabel, UiKit.inkSoft, UiKit.fieldFill)
             addChip("RTC ${profile.rtcLabel}", UiKit.inkSoft, UiKit.fieldFill)
             for (tag in profile.tags.take(3)) {
@@ -385,65 +432,55 @@ object ProfileSheets {
                     "Start URL" to profile.startUrl,
                     "Tags" to profile.tags.joinToString(", ").ifBlank { "None" },
                     "Notes" to profile.notes.ifBlank { "—" },
-                    "Last Used" to (profile.lastUsed.ifBlank { "Never" }),
-                    "Updated" to (profile.updatedAt.ifBlank { "—" }),
-                    "Profile ID" to profile.id,
+                    "Last Used" to profile.timeLabel,
                 ),
             ),
             CategorySection(
                 title = "Proxy & Network",
                 summary = profile.routeLabel,
-                badge = if (profile.isProxied) (if (profile.hasProxyAuth) "Auth" else "Open") else "Direct",
+                badge = if (profile.isProxied) "Proxied" else "Direct",
                 icon = UiKit.IconKind.GLOBE,
                 iconBg = UiKit.amber,
                 rows = listOf(
-                    "Enabled" to if (profile.isProxied) "Yes" else "No (Direct)",
-                    "Protocol" to profile.proxyType.uppercase(),
-                    "Endpoint" to if (profile.isProxied) "${profile.proxyHost}:${profile.proxyPort}" else "—",
-                    "Authentication" to if (profile.hasProxyAuth) "Credentials set" else "None",
+                    "Connection" to if (profile.isProxied) "Proxied" else "Direct",
+                    "Protocol" to if (profile.isProxied) profile.proxyType.uppercase() else "Direct",
                 ),
             ),
             CategorySection(
-                title = "Browser & Display",
+                title = "System & Display",
                 summary = "${profile.osName} • ${profile.browserName} • ${profile.screenLabel}",
                 badge = profile.screenLabel,
                 icon = osKind,
                 iconBg = UiKit.sky,
                 rows = listOf(
-                    "OS / Platform" to "${profile.osName} (${profile.platform.ifBlank { "Auto" }})",
-                    "Browser" to profile.browserName,
-                    "Screen" to "${profile.screenLabel} (${profile.pixelRatio}x DPR)",
-                    "Vendor" to profile.vendor,
-                    "User Agent" to profile.userAgent,
+                    "Operating System" to profile.osName,
+                    "Browser Profile" to profile.browserName,
+                    "Viewport" to profile.screenLabel,
                 ),
             ),
             CategorySection(
-                title = "Region & Auto-IP",
+                title = "Region & Location",
                 summary = "${profile.language} • ${profile.tzLabel}",
-                badge = if (profile.timezoneMode == "auto" || profile.languagesMode == "auto" || profile.geolocationMode == "auto") "Auto" else "Manual",
+                badge = "Protected",
                 icon = UiKit.IconKind.CLOCK,
                 iconBg = UiKit.violet,
                 rows = listOf(
-                    "Language (${profile.languagesMode})" to profile.languages.joinToString(", "),
-                    "Timezone (${profile.timezoneMode})" to profile.tzLabel,
-                    "Geolocation (${profile.geolocationMode})" to profile.geoLabel,
-                    "Geo Accuracy" to "${profile.geoAccuracy} m",
+                    "Language" to profile.language.ifBlank { "Auto" },
+                    "Timezone" to profile.tzLabel,
+                    "Geolocation" to profile.geoLabel,
                 ),
             ),
             CategorySection(
-                title = "Privacy & Hardware",
-                summary = "RTC: ${profile.rtcLabel} • ${profile.cpuCores}C / ${profile.deviceMemory}GB",
-                badge = "${profile.cpuCores}C/${profile.deviceMemory}G",
+                title = "Privacy Protection",
+                summary = "RTC: ${profile.rtcLabel} • Protection Active",
+                badge = "$activeCount/$totalCount",
                 icon = UiKit.IconKind.SHIELD,
                 iconBg = UiKit.rose,
                 rows = listOf(
-                    "WebRTC" to "${profile.rtcLabel} (${profile.effectiveWebRtc})",
-                    "Canvas" to "${profile.canvasMode} (enabled=${profile.canvasEnabled})",
-                    "Audio" to "${profile.audioMode} (enabled=${profile.audioEnabled})",
-                    "ClientRects / Fonts" to "${profile.clientRectsMode} / ${profile.fontsMode}",
-                    "WebGL" to (listOf(profile.webglVendor, profile.webglRenderer).filter { it.isNotBlank() }.joinToString(" • ").ifBlank { profile.webglMetaMode }),
-                    "Hardware" to "${profile.cpuCores} CPU cores, ${profile.deviceMemory} GB RAM",
-                    "Do Not Track" to profile.doNotTrack.ifBlank { "Default" },
+                    "WebRTC" to profile.rtcLabel,
+                    "Canvas" to if (profile.canvasNoise) "Protected" else "Standard",
+                    "Audio" to if (profile.audioNoise) "Protected" else "Standard",
+                    "WebGL" to if (profile.webglMetaMode == "noise" || profile.webglVendor.isNotBlank()) "Protected" else "Standard",
                 ),
             ),
         )
@@ -558,11 +595,11 @@ object ProfileSheets {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 14), 0, 0, 0)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            addView(UiKit.text(context, "Sharing & Storage", 15f, UiKit.ink, medium = true))
+            addView(UiKit.text(context, "Sharing", 15f, UiKit.ink, medium = true))
             val shareDesc = when {
-                profile.isSharedByOther -> "Shared by ${profile.sharedBy} (${profile.permission})"
+                profile.isSharedByOther -> "Shared by ${profile.sharedBy}"
                 profile.isSharedWithOthers -> "Shared with ${profile.sharedWith.size} user(s)"
-                else -> "Private profile • DevTools ${if (profile.allowDevTools) "On" else "Off"}"
+                else -> "Private profile"
             }
             addView(UiKit.text(context, shareDesc, 12f, UiKit.muted).apply { setPadding(0, dp(context, 2), 0, 0) })
         })
@@ -602,15 +639,6 @@ object ProfileSheets {
             }
             box.addView(listBox)
         }
-
-        box.addView(
-            UiKit.text(
-                context,
-                "Storage: Passwords ${if (profile.savePasswords) "On" else "Off"} • Tabs ${if (profile.saveTabs) "On" else "Off"} • History ${if (profile.saveHistory) "On" else "Off"}",
-                11.5f,
-                UiKit.muted,
-            ).apply { setPadding(dp(context, 44), dp(context, 8), 0, 0) },
-        )
         return box
     }
 
@@ -945,6 +973,275 @@ object ProfileSheets {
             }
         }
         container.addView(addBtn)
+        dialog.show()
+    }
+
+    fun showSortSheet(
+        context: Context,
+        activeSort: ProfileSort,
+        onPick: (ProfileSort) -> Unit,
+    ) {
+        val (dialog, container) = createBottomSheet(context, "Sort Profiles", "Choose how profiles are ordered")
+        val scroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        val group = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = UiKit.groupedCard(context, 14)
+        }
+        ProfileSort.entries.forEachIndexed { idx, mode ->
+            if (idx > 0) group.addView(UiKit.insetDividerView(context, 16))
+            val selected = mode == activeSort
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(context, 16), dp(context, 13), dp(context, 16), dp(context, 13))
+                UiKit.attachPressScale(this)
+                setOnClickListener {
+                    dialog.dismiss()
+                    onPick(mode)
+                }
+            }
+            row.addView(
+                UiKit.text(
+                    context,
+                    mode.label,
+                    15f,
+                    if (selected) UiKit.emerald else UiKit.ink,
+                    bold = selected,
+                ).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                },
+            )
+            if (selected) {
+                row.addView(
+                    ImageView(context).apply {
+                        setImageDrawable(UiKit.vectorIcon(context, UiKit.IconKind.CHECK, UiKit.emerald, 17))
+                        layoutParams = LinearLayout.LayoutParams(dp(context, 18), dp(context, 18))
+                    },
+                )
+            }
+            group.addView(row)
+        }
+        scroll.addView(group)
+        container.addView(scroll)
+        dialog.show()
+    }
+
+    fun showCreateProfileSheet(
+        context: Context,
+        onCreate: (
+            input: ApiClient.CreateProfileInput,
+            onDone: (String?) -> Unit,
+        ) -> Unit,
+    ) {
+        val (dialog, container) = createBottomSheet(
+            context,
+            "New Profile",
+            "Synced to cloud and ready for desktop & mobile",
+        )
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+
+        val scroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        val body = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        fun groupedField(hintText: String, initial: String = "", inputType: Int = InputType.TYPE_CLASS_TEXT): Pair<LinearLayout, EditText> {
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(context, 48)
+                setPadding(dp(context, 14), dp(context, 2), dp(context, 14), dp(context, 2))
+            }
+            val edit = EditText(context).apply {
+                hint = hintText
+                setText(initial)
+                textSize = 15f
+                setTextColor(UiKit.ink)
+                setHintTextColor(UiKit.subtleText)
+                setSingleLine(true)
+                this.inputType = inputType
+                background = null
+                setPadding(0, dp(context, 11), 0, dp(context, 11))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            row.addView(edit)
+            return row to edit
+        }
+
+        val detailsCard = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = UiKit.groupedCard(context, 14)
+        }
+        val (nameRow, nameInput) = groupedField("Profile Name (required)")
+        val (urlRow, urlInput) = groupedField(
+            "Start URL",
+            "https://www.google.com",
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
+        )
+        val (tagsRow, tagsInput) = groupedField("Tags (comma separated, optional)")
+        val (notesRow, notesInput) = groupedField("Notes (optional)")
+        detailsCard.addView(nameRow)
+        detailsCard.addView(UiKit.insetDividerView(context, 14))
+        detailsCard.addView(urlRow)
+        detailsCard.addView(UiKit.insetDividerView(context, 14))
+        detailsCard.addView(tagsRow)
+        detailsCard.addView(UiKit.insetDividerView(context, 14))
+        detailsCard.addView(notesRow)
+        body.addView(detailsCard)
+
+        body.addView(
+            UiKit.text(context, "SYSTEM PRESET", 11.5f, UiKit.muted, medium = true).apply {
+                letterSpacing = 0.04f
+                setPadding(dp(context, 6), dp(context, 16), 0, dp(context, 6))
+            },
+        )
+        val osPresets = listOf("windows", "macos", "linux")
+        var selectedOs = "windows"
+        val osSwitch = UiKit.AnimatedPillSwitch(context, listOf("Windows", "macOS", "Linux"), 0, textSizeSp = 12.5f) { idx ->
+            selectedOs = osPresets[idx]
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 38))
+        }
+        body.addView(osSwitch)
+
+        body.addView(
+            UiKit.text(context, "PROXY CONFIGURATION", 11.5f, UiKit.muted, medium = true).apply {
+                letterSpacing = 0.04f
+                setPadding(dp(context, 6), dp(context, 16), 0, dp(context, 6))
+            },
+        )
+        val proxyCard = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = UiKit.groupedCard(context, 14)
+        }
+        var proxyEnabled = false
+        var proxyType = "http"
+        val proxyFieldsWrap = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+
+        val toggleRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(context, 14), dp(context, 11), dp(context, 14), dp(context, 11))
+        }
+        toggleRow.addView(
+            UiKit.text(context, "Use Custom Proxy", 15f, UiKit.ink, medium = true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            },
+        )
+        toggleRow.addView(
+            UiKit.AnimatedSwitch(context, false) { on ->
+                proxyEnabled = on
+                proxyFieldsWrap.visibility = if (on) View.VISIBLE else View.GONE
+                if (on) UiKit.animateIn(proxyFieldsWrap, 0, 4)
+            },
+        )
+        proxyCard.addView(toggleRow)
+
+        val protoTypes = listOf("http", "https", "socks5")
+        proxyFieldsWrap.addView(UiKit.insetDividerView(context, 14))
+        proxyFieldsWrap.addView(
+            UiKit.AnimatedPillSwitch(context, listOf("HTTP", "HTTPS", "SOCKS5"), 0, textSizeSp = 12f) { idx ->
+                proxyType = protoTypes[idx]
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 34)).apply {
+                    setMargins(dp(context, 14), dp(context, 10), dp(context, 14), dp(context, 8))
+                }
+            },
+        )
+        proxyFieldsWrap.addView(UiKit.insetDividerView(context, 14))
+        val (hostRow, hostInput) = groupedField("Proxy Host / IP")
+        proxyFieldsWrap.addView(hostRow)
+        proxyFieldsWrap.addView(UiKit.insetDividerView(context, 14))
+        val (portRow, portInput) = groupedField("Proxy Port", "", InputType.TYPE_CLASS_NUMBER)
+        proxyFieldsWrap.addView(portRow)
+        proxyFieldsWrap.addView(UiKit.insetDividerView(context, 14))
+        val (pUserRow, pUserInput) = groupedField("Username (optional)")
+        proxyFieldsWrap.addView(pUserRow)
+        proxyFieldsWrap.addView(UiKit.insetDividerView(context, 14))
+        val (pPassRow, pPassInput) = groupedField(
+            "Password (optional)",
+            "",
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+        )
+        proxyFieldsWrap.addView(pPassRow)
+        proxyCard.addView(proxyFieldsWrap)
+        body.addView(proxyCard)
+
+        val errTv = UiKit.text(context, "", 12.5f, UiKit.rose, medium = true).apply {
+            visibility = View.GONE
+            setPadding(dp(context, 4), dp(context, 12), dp(context, 4), 0)
+        }
+        body.addView(errTv)
+
+        val btn = UiKit.primaryButton(context, "Create Profile").apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 48)).apply {
+                topMargin = dp(context, 16)
+            }
+        }
+        btn.setOnClickListener {
+            val name = nameInput.text.toString().trim()
+            val startUrl = urlInput.text.toString().trim().ifBlank { "https://www.google.com" }
+            val host = hostInput.text.toString().trim()
+            val port = portInput.text.toString().trim()
+            if (name.isEmpty()) {
+                errTv.text = "Please enter a profile name."
+                errTv.visibility = View.VISIBLE
+                return@setOnClickListener
+            }
+            if (proxyEnabled && (host.isEmpty() || port.isEmpty())) {
+                errTv.text = "Please enter proxy host and port."
+                errTv.visibility = View.VISIBLE
+                return@setOnClickListener
+            }
+            errTv.visibility = View.GONE
+            btn.isEnabled = false
+            btn.text = "Creating..."
+            val tags = tagsInput.text.toString()
+                .split(",")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            val input = ApiClient.CreateProfileInput(
+                name = name,
+                osPreset = selectedOs,
+                startUrl = startUrl,
+                tags = tags,
+                notes = notesInput.text.toString().trim(),
+                proxyEnabled = proxyEnabled,
+                proxyType = proxyType,
+                proxyHost = host,
+                proxyPort = port,
+                proxyUsername = pUserInput.text.toString().trim(),
+                proxyPassword = pPassInput.text.toString(),
+            )
+            onCreate(input) { err ->
+                if (err == null) {
+                    dialog.dismiss()
+                } else {
+                    btn.isEnabled = true
+                    btn.text = "Create Profile"
+                    errTv.text = err
+                    errTv.visibility = View.VISIBLE
+                }
+            }
+        }
+        body.addView(btn)
+        scroll.addView(body)
+        container.addView(scroll)
         dialog.show()
     }
 
